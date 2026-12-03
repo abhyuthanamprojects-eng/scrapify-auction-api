@@ -17,6 +17,8 @@ import pathlib
 import urllib.error
 import urllib.request
 
+import utils.transport
+import utils.session
 ADMIN = ("ananya@scrapify.test", "password")
 SUPER = ("vikram@scrapify.test", "password")
 BUYER = ("ankit@novusalloys.com", "password")

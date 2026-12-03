@@ -56,7 +56,6 @@ branch_structure.json
 playwright-report/
 test-results/
 config.bat
-.vscode/tasks.json
 init
 init.js
 api.js
