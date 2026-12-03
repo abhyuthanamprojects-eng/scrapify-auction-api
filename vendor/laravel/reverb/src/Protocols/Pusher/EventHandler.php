@@ -8,10 +8,15 @@ use Illuminate\Support\Str;
 use Laravel\Reverb\Contracts\Connection;
 use Laravel\Reverb\Protocols\Pusher\Channels\CacheChannel;
 use Laravel\Reverb\Protocols\Pusher\Channels\Channel;
+use Laravel\Reverb\Protocols\Pusher\Concerns\InteractsWithChannelInformation;
 use Laravel\Reverb\Protocols\Pusher\Contracts\ChannelManager;
+use Laravel\Reverb\ServerProviderManager;
+use Throwable;
 
 class EventHandler
 {
+    use InteractsWithChannelInformation;
+
     /**
      * Create a new Pusher event instance.
      */
@@ -68,13 +73,45 @@ class EventHandler
             'channel_data' => ['nullable', 'json'],
         ])->validate();
 
-        $channel = $this->channels
-            ->for($connection->app())
-            ->findOrCreate($channel);
+        if (Str::length($channel) > 164) {
+            $this->sendSubscriptionError($connection, $channel, 'InvalidChannelName', 'Channel name is too long');
 
-        $channel->subscribe($connection, $auth, $data);
+            return;
+        }
+
+        if (! $connection->canSubscribeTo($channel)) {
+            $this->sendSubscriptionError($connection, $channel, 'LimitReached', 'Connection is over channel quota');
+
+            return;
+        }
+
+        $channels = $this->channels->for($connection->app());
+
+        $channel = $channels->findOrCreate($channel);
+
+        try {
+            $channel->subscribe($connection, $auth, $data);
+        } catch (Throwable $e) {
+            if ($channel->connections() === []) {
+                $channels->remove($channel);
+            }
+
+            throw $e;
+        }
 
         $this->afterSubscribe($channel, $connection);
+    }
+
+    /**
+     * Send a subscription error for the given channel.
+     */
+    protected function sendSubscriptionError(Connection $connection, string $channel, string $type, string $error): void
+    {
+        $this->send($connection, 'subscription_error', [
+            'type' => $type,
+            'error' => $error,
+            'status' => 4300,
+        ], $channel);
     }
 
     /**
@@ -82,7 +119,24 @@ class EventHandler
      */
     protected function afterSubscribe(Channel $channel, Connection $connection): void
     {
-        $this->sendInternally($connection, 'subscription_succeeded', $channel->data(), $channel->name());
+        if ($this->isPresenceChannel($channel) && app(ServerProviderManager::class)->subscribesToEvents()) {
+            app(MetricsHandler::class)
+                ->gather($connection->app(), 'presence_data', ['channel' => $channel->name()])
+                ->catch(fn () => $channel->data())
+                ->then(fn (array $data) => $this->sendSubscriptionSucceeded($channel, $connection, $data));
+
+            return;
+        }
+
+        $this->sendSubscriptionSucceeded($channel, $connection, $channel->data());
+    }
+
+    /**
+     * Send the subscription succeeded payload for the given channel.
+     */
+    protected function sendSubscriptionSucceeded(Channel $channel, Connection $connection, array $data): void
+    {
+        $this->sendInternally($connection, 'subscription_succeeded', $data, $channel->name());
 
         match (true) {
             $channel instanceof CacheChannel => $this->sendCachedPayload($channel, $connection),

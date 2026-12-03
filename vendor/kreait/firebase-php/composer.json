@@ -34,10 +34,10 @@
         "ext-filter": "*",
         "ext-json": "*",
         "ext-mbstring": "*",
-        "beste/clock": "^3.0",
+        "beste/clock": "^3.0 || ^4.0",
         "beste/in-memory-cache": "^1.3.1",
         "beste/json": "^1.5.1",
-        "cuyz/valinor": "^2.2.1",
+        "cuyz/valinor": "^2.8",
         "fig/http-message-util": "^1.1.5",
         "firebase/php-jwt": "^7.0.2",
         "google/auth": "^1.45",
@@ -45,11 +45,12 @@
         "guzzlehttp/guzzle": "^7.9.2 || ^8.0",
         "guzzlehttp/promises": "^2.0.4 || ^3.0",
         "guzzlehttp/psr7": "^2.7 || ^3.0",
-        "kreait/firebase-tokens": "^5.2",
+        "kreait/firebase-tokens": "^5.6.2",
         "lcobucci/jwt": "^5.3",
         "mtdowling/jmespath.php": "^2.9.2",
         "psr/cache": "^2.0 || ^3.0",
         "psr/clock": "^1.0",
+        "psr/event-dispatcher": "^1.0",
         "psr/http-client": "^1.0.3",
         "psr/http-factory": "^1.1",
         "psr/http-message": "^1.1 || ^2.0"
@@ -139,15 +140,14 @@
             "XDEBUG_MODE=off tools/rector --ansi",
             "XDEBUG_MODE=off tools/php-cs-fixer fix --ansi --diff --verbose"
         ],
-        "reset-project": "XDEBUG_MODE=off tests/bin/reset-project",
+        "reset-project": "XDEBUG_MODE=off php tests/bin/reset-project.php",
         "setup": [
-            "@clean:build-artifacts",
             "@tools:install",
             "@dependencies:install",
             "@tools:phpstan:install",
-            "@tools:phpstan:update",
             "@tools:rector:install",
-            "@tools:rector:update",
+            "@tools:firebase:install",
+            "@tools:messaging:install",
             "@tools:link"
         ],
         "test": "@test:all",
@@ -157,15 +157,18 @@
             "@lint",
             "@test:unit"
         ],
-        "test:bc": "docker run --rm -v \"$PWD\":/app nyholm/roave-bc-check",
+        "test:bc": "if [ -n \"$(git tag --list)\" ]; then XDEBUG_MODE=off tools/.bc/vendor/bin/roave-backward-compatibility-check; else echo \"Skipping BC check because no git tags were found.\"; fi",
         "test:coverage": [
             "Composer\\Config::disableProcessTimeout",
             "mkdir -p build",
             "XDEBUG_MODE=coverage tools/phpunit --colors=always --testdox --coverage-text --coverage-html=build/coverage --coverage-clover=build/coverage/clover.xml"
         ],
-        "test:emulator": "FIREBASE_AUTH_EMULATOR_HOST=localhost:9099 FIREBASE_DATABASE_EMULATOR_HOST=localhost:9100 tools/.firebase/node_modules/.bin/firebase emulators:exec --only auth,database --project beste-firebase 'XDEBUG_MODE=off tools/phpunit --group=emulator'",
+        "test:emulator": "XDEBUG_MODE=off php tests/bin/run-emulator-tests.php",
         "test:integration": "XDEBUG_MODE=off tools/phpunit --testsuite=integration",
         "test:unit": "XDEBUG_MODE=off tools/phpunit --testsuite=unit --colors=always --testdox",
+        "tools:bc:install": "XDEBUG_MODE=off composer --working-dir=tools/.bc install --no-interaction --no-progress --ansi",
+        "tools:bc:update": "XDEBUG_MODE=off composer --working-dir=tools/.bc update --no-interaction --no-progress --ansi",
+        "tools:docs:update": "uv lock --project docs --upgrade",
         "tools:firebase:install": "npm ci --ignore-scripts --prefix tools/.firebase",
         "tools:firebase:update": "npm update --ignore-scripts --prefix tools/.firebase",
         "tools:install": "XDEBUG_MODE=off tools/phive --no-progress install --trust-gpg-keys E82B2FB314E9906E,4AA394086372C20A,C00543248C87FB13",
@@ -174,6 +177,8 @@
             "ln -snf .phpstan/vendor/bin/phpstan tools/phpstan",
             "ln -snf .rector/vendor/bin/rector tools/rector"
         ],
+        "tools:messaging:install": "npm ci --prefix tools/messaging",
+        "tools:messaging:update": "npm update --prefix tools/messaging",
         "tools:phpstan:install": "XDEBUG_MODE=off composer --working-dir=tools/.phpstan install --no-interaction --no-progress --ansi",
         "tools:phpstan:update": [
             "XDEBUG_MODE=off composer --working-dir=tools/.phpstan update --no-interaction --no-progress --ansi",
@@ -190,6 +195,8 @@
             "@tools:phpstan:update",
             "@tools:rector:update",
             "@tools:firebase:update",
+            "@tools:messaging:update",
+            "@tools:docs:update",
             "@tools:link"
         ]
     }

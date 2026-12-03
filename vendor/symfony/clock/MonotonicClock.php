@@ -50,13 +50,7 @@ final class MonotonicClock implements ClockInterface
             $us += 1000000;
         }
 
-        if (6 !== \strlen($now = (string) $us)) {
-            $now = str_pad($now, 6, '0', \STR_PAD_LEFT);
-        }
-
-        $now = '@'.($s + $this->sOffset).'.'.$now;
-
-        return DatePoint::createFromInterface(new \DateTimeImmutable($now, $this->timezone))->setTimezone($this->timezone);
+        return DatePoint::createFromTimestamp($s + $this->sOffset)->setMicrosecond($us)->setTimezone($this->timezone);
     }
 
     public function sleep(float|int $seconds): void
@@ -75,14 +69,8 @@ final class MonotonicClock implements ClockInterface
      */
     public function withTimeZone(\DateTimeZone|string $timezone): static
     {
-        if (\PHP_VERSION_ID >= 80300 && \is_string($timezone)) {
+        if (\is_string($timezone)) {
             $timezone = new \DateTimeZone($timezone);
-        } elseif (\is_string($timezone)) {
-            try {
-                $timezone = new \DateTimeZone($timezone);
-            } catch (\Exception $e) {
-                throw new \DateInvalidTimeZoneException($e->getMessage(), $e->getCode(), $e);
-            }
         }
 
         $clone = clone $this;

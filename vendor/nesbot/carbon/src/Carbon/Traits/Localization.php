@@ -291,13 +291,17 @@ trait Localization
                 }
             }
 
-            $$translationKey = array_merge(
+            $monthTranslations = array_merge(
                 $mode & CarbonInterface::TRANSLATE_MONTHS
                     ? $processList(self::getTranslationArray($months, static::MONTHS_PER_YEAR, $timeString))
                     : [],
                 $mode & CarbonInterface::TRANSLATE_MONTHS
                     ? $processList(self::getTranslationArray($messages['months_short'] ?? [], static::MONTHS_PER_YEAR, $timeString))
                     : [],
+            );
+
+            $$translationKey = array_merge(
+                $monthTranslations,
                 $mode & CarbonInterface::TRANSLATE_DAYS
                     ? $processList(self::getTranslationArray($weekdays, static::DAYS_PER_WEEK, $timeString))
                     : [],
@@ -338,24 +342,69 @@ trait Localization
             ]),
             $fromTranslations,
         );
+        $monthNameCount = \count($monthTranslations);
+        $dayNameCount = $mode & CarbonInterface::TRANSLATE_DAYS ? 2 * static::DAYS_PER_WEEK : 0;
+        $firstNumberOffset = preg_match('/^\D+\d/', $timeString, $match)
+            ? \strlen($match[0]) // -1 to remove the first digit, +1 to add the extra wrapping spaced added just below
+            : INF;
 
-        return substr(preg_replace_callback('/(?<=[\d\s+.\/,_-])('.implode('|', $fromTranslations).')(?=[\d\s+.\/,_-])/iu', function ($match) use ($fromTranslations, $toTranslations) {
-            [$chunk] = $match;
+        $subject = " $timeString ";
 
-            $index = array_search($chunk, $fromTranslations);
+        return substr(preg_replace_callback(
+            '/(?<=[\d\s+.\/,_-])('.implode('|', $fromTranslations).')(?=[\d\s+.\/,_-])/iu',
+            function ($match) use ($fromTranslations, $toTranslations, $monthNameCount, $dayNameCount, $firstNumberOffset, $subject) {
+                /**
+                 * @var non-empty-string $chunk
+                 * @var int<0, max>      $offset
+                 */
+                [[$chunk, $offset]] = $match; // @phpstan-ignore offsetAccess.nonArray
 
-            if ($index !== false) {
-                return $toTranslations[$index] ?? '';
-            }
+                $indexes = self::getMatchingWordIndexes($fromTranslations, $chunk);
 
-            foreach ($fromTranslations as $index => $word) {
-                if (preg_match("/^$word\$/iu", $chunk)) {
+                // Right after a number, a word is not a day name: 15日 is the 15th in Japanese, and 日 is also Sunday
+                if ($indexes !== [] && ctype_digit($subject[$offset - 1])) {
+                    $indexes = array_values(array_filter(
+                        $indexes,
+                        static fn ($index) => $index < $monthNameCount || $index >= $monthNameCount + $dayNameCount,
+                    ));
+
+                    if ($indexes === []) {
+                        return $chunk;
+                    }
+                }
+
+                if ($indexes !== []) {
+                    // Before the first number in the string, prefer day names over month names
+                    $bestIndexes = \count($indexes) > 1 && $offset < $firstNumberOffset
+                        ? array_values(array_filter($indexes, static fn ($index) => $index > $monthNameCount))
+                        : [];
+                    $index = $bestIndexes[0] ?? $indexes[0];
+
                     return $toTranslations[$index] ?? '';
                 }
-            }
 
-            return $chunk; // @codeCoverageIgnore
-        }, " $timeString "), 1, -1);
+                return $chunk; // @codeCoverageIgnore
+            },
+            $subject,
+            flags: PREG_OFFSET_CAPTURE,
+        ), 1, -1);
+    }
+
+    private static function getMatchingWordIndexes(array $fromTranslations, string $search): array
+    {
+        $indexes = array_keys($fromTranslations, $search, true);
+
+        if ($indexes !== []) {
+            return $indexes;
+        }
+
+        foreach ($fromTranslations as $index => $word) {
+            if (preg_match("/^$word\$/iu", $search)) {
+                $indexes[] = $index;
+            }
+        }
+
+        return $indexes;
     }
 
     /**
@@ -527,12 +576,12 @@ trait Localization
     public static function localeHasShortUnits(string $locale): bool
     {
         return static::executeWithLocale($locale, function ($newLocale, TranslatorInterface $translator) {
-            return ($newLocale && (($y = static::translateWith($translator, 'y')) !== 'y' && $y !== static::translateWith($translator, 'year'))) || (
-                ($y = static::translateWith($translator, 'd')) !== 'd' &&
-                    $y !== static::translateWith($translator, 'day')
+            return ($newLocale && (($year = static::translateWith($translator, 'y')) !== 'y' && $year !== static::translateWith($translator, 'year'))) || (
+                ($year = static::translateWith($translator, 'd')) !== 'd' &&
+                    $year !== static::translateWith($translator, 'day')
             ) || (
-                ($y = static::translateWith($translator, 'h')) !== 'h' &&
-                    $y !== static::translateWith($translator, 'hour')
+                ($year = static::translateWith($translator, 'h')) !== 'h' &&
+                    $year !== static::translateWith($translator, 'hour')
             );
         });
     }
@@ -713,7 +762,7 @@ trait Localization
      */
     private static function cleanWordFromTranslationString($word)
     {
-        $word = str_replace([':count', '%count', ':time'], '', $word);
+        $word = str_replace([':count', '%count', ':time', ':optional-space'], '', $word);
         $word = strtr($word, ['’' => "'"]);
         $word = preg_replace(
             '/\{(?:-?\d+(?:\.\d+)?|-?Inf)(?:,(?:-?\d+|-?Inf))?}|[\[\]](?:-?\d+(?:\.\d+)?|-?Inf)(?:,(?:-?\d+|-?Inf))?[\[\]]/',

@@ -240,6 +240,35 @@ $cache = new FilesystemAdapter();
 $verifier = IdTokenVerifier::createWithProjectIdAndCache($projectId, $cache);
 ```
 
+## Development
+
+Install development dependencies and tools with PHP 8.3 or newer and GnuPG available:
+
+```shell
+composer setup
+composer test
+composer lint
+```
+
+The PHPUnit and PHP-CS-Fixer PHARs and tool symlinks are committed. PHIVE manages
+signed PHAR installations and updates. PHPStan and Rector have separate Composer projects
+and lockfiles in `tools/`, which CI installs. Setup installs the recorded versions without
+updating them. Existing commands such as `composer cs`,
+`composer rector-fix`, `composer test-units`, and `composer test-emulator` remain available.
+
+Update the tools explicitly with `composer tools:update`. Commit the updated PHARs,
+`tools/phive`, the PHIVE manifest, and the PHPStan and Rector lockfiles.
+
+Install and run backward compatibility checks with PHP 8.5:
+
+```shell
+composer tools:bc:install
+composer test-bc
+```
+
+The BC checker is installed separately because its locked dependencies do not support PHP 8.6.
+CI installs the same lockfile. Update it with `composer tools:bc:update` under PHP 8.5.
+
 ## License
 
 The MIT License (MIT). Please see [License File](LICENSE) for more information.

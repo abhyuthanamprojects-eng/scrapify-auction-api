@@ -9,7 +9,44 @@ Please update your remote URL if you have forked or cloned the repository.
 
 ## Unreleased
 
-## 8.4.1 - 206-09-05
+## 8.7.0 - 2026-11-21
+
+* Added Firebase Emulator support 
+  ([#1151](https://github.com/beste/firebase-php/pull/1151))
+
+### Remote Config
+
+* Fixed validating and publishing templates that contain an empty parameter group
+  ([#1164](https://github.com/beste/firebase-php/issues/1164))
+
+## 8.6.0 - 2026-10-09
+
+### Remote Config
+
+* Added support for Remote Config experiment values
+  ([#1149](https://github.com/beste/firebase-php/pull/1149))
+
+### Testing
+
+* Emulator tests now run without real credentials or a Firebase project, including on external contributor PRs.
+* Added support for using the Realtime Database emulator without Google credentials or an OAuth token exchange.
+* Added support for using the Authentication emulator without Google credentials.
+  Custom token generation still requires signing credentials.
+* Simplified local integration test setup with helper scripts and a [testing guide](TESTING.md).
+
+## 8.5.0 - 2026-09-13
+
+Added support for providing a PSR-14 event dispatcher to the factory.
+
+* **Authentication**: `Kreait\Firebase\Auth` now dispatches events for user changes, refresh-token revocation, and sent email action links.
+* **Messaging**: `Kreait\Firebase\Messaging` now dispatches events for sent messages and validation errors.
+* **Remote Config**: `Kreait\Firebase\RemoteConfig` now dispatches events for published and rolled-back templates.
+
+## 8.4.2 - 2026-09-05
+
+Re-release of 8.4.1 because its tag pointed to the wrong commit.
+
+## 8.4.1 - 2026-09-05
 
 ## Remote Config
 
@@ -38,7 +75,7 @@ Please update your remote URL if you have forked or cloned the repository.
 
 * Restricted Realtime Database URLs to Firebase-owned hosts and reject non-root URLs with embedded
   paths, query strings, or fragments while preserving emulator support.
-  Related OWASP Top 10:2025 entry: [A02 Security Misconfiguration](https://owasp.org/Top10/2025/A02_2025-Security_Misconfiguration/).
+  Related OWASP Top 10:2025 entry: [A02 Security Misconfiguration](https://top10.owasp.org/2025/A02_2025-Security_Misconfiguration/).
 * Updated dependency `mtdowling/jmespath.php` to `2.9.2` to address [CVE-2026-54133](https://github.com/jmespath/jmespath.php/security/advisories/GHSA-pcw8-m77r-2528)
 
 ## 8.2.0 - 2026-03-04

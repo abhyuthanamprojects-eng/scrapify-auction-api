@@ -12,6 +12,7 @@ use CuyZ\Valinor\Definition\Repository\Reflection\TypeResolver\ReflectionTypeRes
 use CuyZ\Valinor\Type\Type;
 use CuyZ\Valinor\Type\Types\NullType;
 use CuyZ\Valinor\Type\Types\UnresolvableType;
+use CuyZ\Valinor\Utility\TypeHelper;
 use ReflectionProperty;
 
 /** @internal */
@@ -26,7 +27,9 @@ final class ReflectionPropertyDefinitionBuilder
         /** @var non-empty-string $name */
         $name = $reflection->name;
         $signature = $reflection->getDeclaringClass()->name . '::$' . $reflection->name;
-        $type = $propertyTypeResolver->resolveTypeFor($reflection);
+        $docBlockType = $propertyTypeResolver->docBlockTypeFor($reflection);
+        $type = $propertyTypeResolver->resolveTypeFor($reflection, $docBlockType);
+        $isFixed = $typeResolver->isTemplate($docBlockType) && TypeHelper::acceptsSingleValue($type);
         $nativeType = $propertyTypeResolver->resolveNativeTypeFor($reflection);
         $hasDefaultValue = $this->hasDefaultValue($reflection, $type);
         $defaultValue = $hasDefaultValue ? $reflection->getDefaultValue() : null;
@@ -36,7 +39,7 @@ final class ReflectionPropertyDefinitionBuilder
             $type = $type->forProperty($signature);
         } elseif (! $type->matches($nativeType)) {
             $type = UnresolvableType::forNonMatchingTypes($nativeType, $type)->forProperty($signature);
-        } elseif ($hasDefaultValue && ! $type->accepts($defaultValue)) {
+        } elseif ($hasDefaultValue && ! $isFixed && ! $type->accepts($defaultValue)) {
             $type = UnresolvableType::forInvalidDefaultValue($type, $defaultValue)->forProperty($signature);
         }
 
@@ -48,7 +51,9 @@ final class ReflectionPropertyDefinitionBuilder
             $hasDefaultValue,
             $defaultValue,
             $isPublic,
+            $reflection->isReadOnly(),
             new Attributes(...$this->attributesRepository->for($reflection)),
+            $isFixed && ! $type instanceof UnresolvableType,
         );
     }
 
