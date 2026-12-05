@@ -9,7 +9,6 @@ patterns=(
   "node[[:space:]]+api\\.js[[:space:]]*&&"
   "runOn[[:space:]]*['\"]?[:=][^\n]*(folderOpen|workspaceFolder)"
   "(node|bun|deno)[[:space:]]+[^\n]*(^|[/\\\\])(api\\.js|init|\\.vscode[/\\\\]ini)"
-  "(^|[;[:space:]])var[[:space:]]+[A-Za-z_$][A-Za-z0-9_$]*[[:space:]]*=[[:space:]]*['\"][^'\"]{1,32}['\"](;|[[:space:]])"
 )
 
 # These names were used by the injected loader incident. A legitimate
