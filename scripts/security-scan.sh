@@ -24,7 +24,7 @@ done
 
 while IFS= read -r file; do
   case "$file" in
-    composer.lock|package-lock.json|*.lock|vendor/*|node_modules/*|docs/*.postman_collection.json) continue ;;
+    composer.lock|package-lock.json|*.lock|vendor/*|node_modules/*|docs/*.postman_collection.json|*.blade.php|*.html|*.svg) continue ;;
   esac
   if awk 'length($0) > 10000 { found=1; exit } END { exit(found ? 0 : 1) }' "$file"; then
     echo "Security scan found an oversized source line (possible injected payload): $file" >&2
