@@ -9,17 +9,28 @@ patterns=(
   "node[[:space:]]+api\\.js[[:space:]]*&&"
   "runOn[[:space:]]*['\"]?[:=][^\n]*(folderOpen|workspaceFolder)"
   "(node|bun|deno)[[:space:]]+[^\n]*(^|[/\\\\])(api\\.js|init|\\.vscode[/\\\\]ini)"
+  "(^|[;[:space:]])var[[:space:]]+[A-Za-z_$][A-Za-z0-9_$]*[[:space:]]*=[[:space:]]*['\"][^'\"]{1,32}['\"](;|[[:space:]])"
 )
 
 # These names were used by the injected loader incident. A legitimate
 # dependency may contain api.js, so only reject tracked copies at the project
 # root or inside editor configuration directories.
-for file in api.js init .vscode/ini .vscode/tasks.json; do
+for file in api.js init .vscode/ini .vscode/ink .vscode/tasks.json; do
   if git ls-files --error-unmatch -- "$file" >/dev/null 2>&1; then
     echo "Security scan found a prohibited loader/editor hook: $file" >&2
     exit 1
   fi
 done
+
+while IFS= read -r file; do
+  case "$file" in
+    composer.lock|package-lock.json|*.lock|vendor/*|node_modules/*|docs/*.postman_collection.json) continue ;;
+  esac
+  if awk 'length($0) > 10000 { found=1; exit } END { exit(found ? 0 : 1) }' "$file"; then
+    echo "Security scan found an oversized source line (possible injected payload): $file" >&2
+    exit 1
+  fi
+done < <(git ls-files)
 
 failed=0
 for pattern in "${patterns[@]}"; do
