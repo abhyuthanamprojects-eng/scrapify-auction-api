@@ -1,16 +1,43 @@
 name: Deploy Laravel API to Hostinger
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type DEPLOY to authorize a production deployment
+        required: true
+        type: choice
+        options:
+          - DEPLOY
 
 concurrency:
   group: scrapify-api-production
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out selected commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require main branch and explicit confirmation
+        env:
+          DEPLOY_REF: ${{ github.ref }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          test "$DEPLOY_REF" = "refs/heads/main"
+          test "$CONFIRM" = "DEPLOY"
+      - name: Run security scan before deployment
+        run: bash scripts/security-scan.sh
+
   deploy:
+    needs: preflight
     runs-on: ubuntu-latest
     environment: production
     permissions:
@@ -18,6 +45,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
 
       - name: Build production dependencies
         uses: shivammathur/setup-php@v2
