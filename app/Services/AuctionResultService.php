@@ -37,6 +37,12 @@ final class AuctionResultService
             ])->values()->all();
             $primary = $ranked->get(0);
             $fallback = $ranked->get(1);
+            $reserveMissed = $primary && ! $auction->isReverse() && ! $auction->reserve_na
+                && (float) $primary->amount < (float) $auction->reserve_price;
+            if ($reserveMissed) {
+                $primary = null;
+                $fallback = null;
+            }
 
             $result = AuctionResult::create([
                 'auction_id' => $auction->id,
@@ -44,7 +50,7 @@ final class AuctionResultService
                 'terms_version_id' => $auction->current_terms_version_id,
                 'final_slot_id' => $slot?->id,
                 'auction_type' => $auction->direction,
-                'status' => 'provisional_winner',
+                'status' => $reserveMissed ? 'reserve_not_met' : ($primary ? 'provisional_winner' : 'no_bids'),
                 'close_reason' => $closeReason,
                 'actual_started_at' => $auction->actual_started_at,
                 'closed_at' => $auction->closed_at ?? now(),

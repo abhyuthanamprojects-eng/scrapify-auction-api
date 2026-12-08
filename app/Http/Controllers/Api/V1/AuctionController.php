@@ -811,7 +811,7 @@ class AuctionController extends Controller
             'id' => $result->id, 'auction_id' => $result->auction_id, 'auction_type' => $result->auction_type,
             'status' => $result->status, 'closed_at' => $result->closed_at, 'final_value' => $result->final_value,
             'config_snapshot_id' => $result->config_snapshot_id, 'terms_version_id' => $result->terms_version_id,
-            'participant' => ['vendor_id' => $vendorId, 'rank' => $ownRank['rank'] ?? null, 'amount' => $ownRank['amount'] ?? null, 'confirmation_status' => $confirmation?->confirmation_status, 'response_deadline' => $confirmation?->response_deadline],
+            'participant' => ['vendor_id' => $vendorId, 'rank' => $ownRank['rank'] ?? null, 'amount' => $ownRank['amount'] ?? null, 'reserve_not_met' => $result->status === 'reserve_not_met', 'confirmation_status' => $confirmation?->confirmation_status, 'response_deadline' => $confirmation?->response_deadline],
             'emd' => $isSellerOwner ? null : ($emd ? ['amount' => $emd->amount, 'status' => $emd->status, 'refunded_amount' => $emd->refunded_amount, 'forfeited_amount' => $emd->forfeited_amount, 'remaining_locked_amount' => max(0, (float) $emd->amount - (float) $emd->refunded_amount - (float) $emd->forfeited_amount), 'reference' => $emd->reference] : null),
             'seller' => $isSellerOwner ? [
                 'auction_id' => $auction->id,

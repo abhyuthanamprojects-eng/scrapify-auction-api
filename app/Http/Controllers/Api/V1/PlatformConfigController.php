@@ -18,6 +18,14 @@ class PlatformConfigController extends Controller
             'mobile_registration_fee_required' => GeneralSettings::bool('mobile_registration_fee_required', false),
             'currency' => 'INR',
             'registration_payment_method' => 'manual_bank_transfer',
+            'auction_payment_details' => [
+                'bank_name' => GeneralSettings::string('auction_payment_bank_name', ''),
+                'account_name' => GeneralSettings::string('auction_payment_account_name', ''),
+                'account_number' => GeneralSettings::string('auction_payment_account_number', ''),
+                'ifsc' => GeneralSettings::string('auction_payment_ifsc', ''),
+                'upi_id' => GeneralSettings::string('auction_payment_upi_id', ''),
+                'qr_url' => GeneralSettings::string('auction_payment_qr_url', ''),
+            ],
             'registration_bank_details' => [
                 'bank_name' => GeneralSettings::string('registration_bank_name', 'State Bank of India'),
                 'account_name' => GeneralSettings::string('registration_bank_account_name', 'ABHYUTHANAM INDUSTRIES PRIVATE LIMITED'),
@@ -84,6 +92,12 @@ class PlatformConfigController extends Controller
     {
         $data = $request->validate([
             'vendor_registration_fee' => ['sometimes', 'numeric', 'min:0', 'max:100000000'],
+            'auction_payment_bank_name' => ['sometimes', 'nullable', 'string', 'max:160'],
+            'auction_payment_account_name' => ['sometimes', 'nullable', 'string', 'max:180'],
+            'auction_payment_account_number' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'auction_payment_ifsc' => ['sometimes', 'nullable', 'string', 'max:20'],
+            'auction_payment_upi_id' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'auction_payment_qr_url' => ['sometimes', 'nullable', 'url:https', 'max:500'],
             'web_registration_fee_required' => ['sometimes', 'boolean'],
             'mobile_registration_fee_required' => ['sometimes', 'boolean'],
             'registration_bank_name' => ['sometimes', 'string', 'max:160'],

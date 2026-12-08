@@ -8,12 +8,10 @@ use App\Models\EmdTransaction;
 use App\Models\Lot;
 use App\Models\Order;
 use App\Models\OrderPickup;
-use App\Models\Payment;
 use App\Models\Vendor;
 use App\Services\WalletService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 
 /**
  * Post-award fulfilment: the mobile Order Detail screen (pay balance, pickup
@@ -28,10 +26,10 @@ class OrderController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $q = Order::query()->with(['auction', 'lot', 'vendor', 'pickup', 'weighbridge', 'documents']);
+        $q = Order::query()->with(['auction', 'lot', 'vendor', 'pickup', 'weighbridge', 'documents', 'latestTransfer']);
 
         if (! $request->user()->hasPermission('orders.manage')) {
-            $q->where('vendor_id', $request->user()->vendor_id);
+            $q->where('user_id', $request->user()->id);
         }
 
         if ($status = $request->query('status')) {
@@ -116,40 +114,6 @@ class OrderController extends Controller
         return response()->json(['order' => $this->present($order->fresh(['auction', 'vendor']))], 201);
     }
 
-    public function pay(Request $request, string $code): JsonResponse
-    {
-        $data = $request->validate([
-            'method' => ['required', 'string', 'max:40'],
-            // A repeated reference is a client retry, not a server fault —
-            // answer 422 rather than letting the unique index throw a 500.
-            'reference' => ['sometimes', 'nullable', 'string', 'max:60', 'unique:payments,reference'],
-        ]);
-
-        $order = Order::where('code', $code)->firstOrFail();
-        $this->authorizeOrder($request, $order);
-
-        abort_unless($order->status === 'awaiting_payment', 422, "This order is already {$order->status}.");
-
-        $payment = Payment::create([
-            'reference' => $data['reference'] ?? WalletService::reference('PAY'),
-            'payable_type' => Order::class,
-            'payable_id' => $order->id,
-            'amount' => $order->balance_due,
-            'method' => $data['method'],
-            'status' => 'success',
-            'paid_at' => now(),
-        ]);
-
-        // The winner's EMD is consumed by the settlement.
-        EmdTransaction::where('auction_id', $order->auction_id)
-            ->where('vendor_id', $order->vendor_id)
-            ->where('status', 'locked')
-            ->update(['status' => 'released', 'released_at' => now(), 'note' => 'Applied to order '.$order->code]);
-
-        $order->update(['status' => 'paid', 'paid_at' => now(), 'balance_due' => 0]);
-
-        return response()->json(['order' => $this->present($order->fresh()), 'payment' => $payment]);
-    }
 
     public function schedulePickup(Request $request, string $code): JsonResponse
     {
@@ -165,6 +129,7 @@ class OrderController extends Controller
         $this->authorizeOrder($request, $order);
 
         $existing = $order->pickup;
+        abort_unless(in_array($order->status, ['paid', 'pickup_scheduled'], true), 422, 'Finance must verify payment before pickup.');
 
         $pickup = OrderPickup::create(array_merge($data, [
             'order_id' => $order->id,
@@ -244,6 +209,7 @@ class OrderController extends Controller
             'status' => $order->status,
             'payment_due_at' => $order->payment_due_at?->toIso8601String(),
             'paid_at' => $order->paid_at?->toIso8601String(),
+            'payment_submission' => $order->latestTransfer ? OrderPaymentController::present($order->latestTransfer) : null,
             // Only the buyer sees the handover code; staff must not read it out.
             'handover_otp' => $order->vendor_id === request()->user()?->vendor_id ? $order->handover_otp : null,
             'pickup' => $order->pickup ? [

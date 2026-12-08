@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\V1\IntegrationSettingsController;
 use App\Http\Controllers\Api\V1\LotController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OrderController;
+use App\Http\Controllers\Api\V1\OrderPaymentController;
 use App\Http\Controllers\Api\V1\OrganizationController;
 use App\Http\Controllers\Api\V1\OtpSettingsController;
 use App\Http\Controllers\Api\V1\ProfileController;
@@ -369,8 +370,13 @@ Route::prefix('v1')->group(function () {
         Route::post('orders', [OrderController::class, 'store'])
             ->middleware('permission:orders.manage');
         Route::get('orders/{code}', [OrderController::class, 'show'])->middleware('token.context:public');
-        Route::post('orders/{code}/pay', [OrderController::class, 'pay'])
+        Route::post('orders/{code}/pay', [OrderPaymentController::class, 'submit'])
             ->middleware(['token.context:public', 'permission:orders.pay,orders.manage']);
+        Route::prefix('admin/order-payments')->middleware(['token.context:admin', 'permission:payments.manage'])->group(function () {
+            Route::get('/', [OrderPaymentController::class, 'index']);
+            Route::get('{id}/proof', [OrderPaymentController::class, 'proof']);
+            Route::post('{id}/review', [OrderPaymentController::class, 'review']);
+        });
         Route::post('orders/{code}/pickup', [OrderController::class, 'schedulePickup'])->middleware('token.context:public');
         Route::post('orders/{code}/weighbridge', [OrderController::class, 'recordWeighbridge'])
             ->middleware('permission:orders.manage');

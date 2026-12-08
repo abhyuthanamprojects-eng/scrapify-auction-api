@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 
 class Order extends Model
 {
@@ -67,5 +68,11 @@ class Order extends Model
     public function payments(): MorphMany
     {
         return $this->morphMany(Payment::class, 'payable');
+    }
+
+    public function latestTransfer(): MorphOne
+    {
+        return $this->morphOne(Payment::class, 'payable')
+            ->ofMany(['id' => 'max'], fn ($query) => $query->where('gateway', 'auction_order_transfer'));
     }
 }

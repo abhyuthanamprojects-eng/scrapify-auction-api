@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Payment;
 use App\Models\Auction;
-use App\Models\Order;
 use App\Models\Vendor;
 use App\Services\EmdService;
 use App\Services\WalletService;
@@ -19,7 +18,7 @@ class ManualPaymentController extends Controller
     public function submit(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'purpose' => ['required', 'in:wallet_topup,emd,order_payment'],
+            'purpose' => ['required', 'in:wallet_topup,emd'],
             'amount' => ['required', 'numeric', 'min:1'],
             'transaction_id' => ['sometimes', 'nullable', 'string', 'max:120'],
             'target_code' => ['sometimes', 'nullable', 'string', 'max:80'],
@@ -47,6 +46,7 @@ class ManualPaymentController extends Controller
         abort_unless($payment->gateway === 'manual_bank_transfer' && $payment->payable_type === get_class($request->user()) && (int) $payment->payable_id === (int) $request->user()->id, 403);
         abort_unless($payment->status === 'verified', 422, 'Payment is not approved by admin yet.');
         $meta = $payment->meta ?? [];
+        abort_if(($meta['purpose'] ?? null) === 'order_payment', 422, 'Use the auction order payment proof flow.');
         abort_unless(hash_equals((string) ($meta['verification_reference'] ?? ''), (string) $request->input('verification_reference')), 422, 'Invalid payment verification reference.');
 
         DB::transaction(function () use ($payment, $meta, $request) {
@@ -63,12 +63,6 @@ class ManualPaymentController extends Controller
                 abort_unless($vendor, 422, 'This account has no vendor profile.');
                 app(EmdService::class)->ensureLocked($auction, $vendor);
                 $meta['emd_locked_at'] = now()->toIso8601String();
-            }
-            if (($meta['purpose'] ?? null) === 'order_payment' && empty($meta['order_paid_at'])) {
-                $order = Order::where('code', $meta['target_code'] ?? '')->firstOrFail();
-                abort_unless((int) $order->user_id === (int) $request->user()->id, 403);
-                $order->update(['status' => 'paid', 'paid_at' => now(), 'balance_due' => 0]);
-                $meta['order_paid_at'] = now()->toIso8601String();
             }
             $payment->update(['status' => 'success', 'paid_at' => now(), 'meta' => $meta]);
         });
