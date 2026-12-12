@@ -57,6 +57,7 @@ class TeamController extends Controller
             'buyer' => 'buyer',
             'seller' => 'seller',
             'procurement_manager' => 'procurement_manager',
+            'warranty_manager' => 'warranty_manager',
             'finance_manager' => 'finance_manager',
             'technical_evaluator' => 'technical_evaluator',
             'auditor' => 'auditor',
@@ -125,6 +126,7 @@ class TeamController extends Controller
             'field_inspector' => 'technical_evaluator',
             'financeApprover' => 'finance_manager',
             'finance_approver' => 'finance_manager',
+            'warranty_manager' => 'warranty_manager',
         ];
 
         if ($reqRole = $request->input('role')) {

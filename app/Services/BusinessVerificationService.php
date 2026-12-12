@@ -120,6 +120,9 @@ final class BusinessVerificationService
             throw ValidationException::withMessages(['gstin' => 'This GSTIN is already associated with another account and requires Admin review.']);
         }
 
+        // Keep the attempted identifier even when the provider is down. A
+        // later manual-review request must be tied to this exact GSTIN.
+        $verification->update(['gstin' => $gstin]);
         $hash = hash('sha256', 'GSTIN|'.$providerKey.'|'.$gstin.'|'.($businessName ?? ''));
         $request = $this->providerRequest($user, $verification, 'GSTIN', $providerKey, $hash);
         if ($request->status === 'completed' && $request->normalized_response) {
@@ -143,6 +146,47 @@ final class BusinessVerificationService
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Put a valid-format GSTIN into an explicit manual-review queue when the
+     * provider is unavailable. This never marks the GSTIN as verified.
+     */
+    public function requestGstinManualReview(User $user, string $gstin, string $reason): BusinessVerification
+    {
+        $gstin = strtoupper(preg_replace('/\s+/', '', trim($gstin)));
+        if (! preg_match('/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/', $gstin)) {
+            throw ValidationException::withMessages(['gstin' => 'Enter a valid 15-character GSTIN before requesting manual review.']);
+        }
+
+        $verification = $this->forUser($user);
+        $allowedProviderFailures = ['PROVIDER_AUTH_FAILED', 'PROVIDER_NOT_CONFIGURED', 'PROVIDER_TIMEOUT', 'PROVIDER_UNAVAILABLE', 'RATE_LIMITED', 'PROVIDER_TEMPORARY_ERROR'];
+        $latestGstinRequest = $verification->providerRequests()
+            ->where('verification_type', 'GSTIN')
+            ->latest('id')
+            ->first();
+        abort_unless(
+            $verification->gstin === $gstin
+                && $verification->gstin_status === 'GSTIN_PENDING'
+                && $latestGstinRequest?->status === 'failed'
+                && in_array($latestGstinRequest->error_code, $allowedProviderFailures, true),
+            422,
+            'Manual review is available only for the GSTIN whose provider verification failed.',
+        );
+
+        $verification->update([
+            'gstin' => $gstin,
+            'gstin_status' => 'GSTIN_REVIEW_REQUIRED',
+            'overall_kyb_status' => 'REVIEW_REQUIRED',
+            'last_error_code' => 'MANUAL_REVIEW_REQUESTED',
+            'review_reason' => $reason,
+        ]);
+        AuditLogger::write('GST_MANUAL_REVIEW_REQUESTED', 'business_verification', (string) $verification->id, [
+            'gstin' => $gstin,
+            'reason' => $reason,
+        ], $user);
+
+        return $verification->fresh();
     }
 
     public function verifyBank(User $user, string $account, string $ifsc, ?string $name = null, ?string $phone = null): BusinessVerification

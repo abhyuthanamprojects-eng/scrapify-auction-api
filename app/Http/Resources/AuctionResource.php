@@ -22,7 +22,8 @@ class AuctionResource extends JsonResource
         $private = $user && ($user->hasPermission('auctions.approve') || $this->submitted_by === $user->id);
         $vendor = $user?->vendor;
         $participation = app(AuctionEligibilityService::class)->participationState($this->resource, $vendor);
-        $isLive = in_array($this->status, ['live', 'extended', 'paused'], true);
+        $effectiveStatus = app(\App\Services\AuctionScheduleService::class)->effectiveStatus($this->resource);
+        $isLive = in_array($effectiveStatus, ['live', 'extended', 'paused'], true);
         $adminTerms = $this->currentTermsVersion?->rules['admin_terms'] ?? null;
         if (! is_array($adminTerms)) {
             $adminTerms = TermsCondition::active()
@@ -73,7 +74,7 @@ class AuctionResource extends JsonResource
             'emd_amount_inr' => (float) $this->emd_amount,
             'current_highest_inr' => $this->current_highest !== null ? (float) $this->current_highest : null,
             'bidders' => $this->bidders_count,
-            'status' => $this->status,
+            'status' => $effectiveStatus,
             'submitted_by' => $this->submitted_by_name,
             'owner_user_id' => $this->submitted_by,
             'submitted_at' => $this->submitted_at?->toIso8601String(),
@@ -146,7 +147,7 @@ class AuctionResource extends JsonResource
             'final_price_inr' => $this->final_price !== null ? (float) $this->final_price : null,
             'winner' => $this->when($private, $this->winner_name),
             'winner_vendor_id' => $this->when($private, $this->winner_vendor_id),
-            'is_reserve_met' => $this->status === 'closed'
+            'is_reserve_met' => $effectiveStatus === 'closed'
                 ? ($this->review_comment !== 'Reserve price not met' && ($this->winner_vendor_id !== null || $this->reserve_na || $this->reserve_price === null))
                 : null,
             'interested_count' => $this->whenCounted('interestedBidders'),
@@ -154,10 +155,10 @@ class AuctionResource extends JsonResource
                 ? $this->interestedBidders()->where('user_id', $user->id)->exists()
                 : false,
             'allowed_actions' => [
-                'can_edit' => $private && in_array($this->status, ['draft', 'sent_back'], true)
+                'can_edit' => $private && in_array($effectiveStatus, ['draft', 'sent_back'], true)
                     && (! $this->schedule_start || now()->lt($this->schedule_start->copy()->subHours(GeneralSettings::int('auction_edit_lock_hours', 3)))),
                 'edit_lock_hours' => GeneralSettings::int('auction_edit_lock_hours', 3),
-                'can_submit' => in_array($this->status, ['draft', 'sent_back'], true),
+                'can_submit' => in_array($effectiveStatus, ['draft', 'sent_back'], true),
                 'can_bid' => $participation['is_registered'] && $isLive,
                 'can_join' => $participation['is_registered'] && $isLive,
                 'can_register' => (bool) $vendor && ! $participation['is_registered'] && $participation['registration_open'] && ! $isLive,

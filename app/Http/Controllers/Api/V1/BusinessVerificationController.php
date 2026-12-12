@@ -33,8 +33,23 @@ class BusinessVerificationController extends Controller
         try {
             return response()->json(['success' => true, 'data' => $service->present($service->verifyGstin($request->user(), $data['gstin'], $data['business_name'] ?? null))]);
         } catch (VerificationProviderException $exception) {
-            return $this->providerError($exception);
+            return $this->providerError($request, $exception);
         }
+    }
+
+    public function requestGstinManualReview(Request $request, BusinessVerificationService $service): JsonResponse
+    {
+        $data = $request->validate([
+            'gstin' => ['required', 'string', 'size:15'],
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
+        $verification = $service->requestGstinManualReview($request->user(), $data['gstin'], $data['reason']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'GSTIN verification was routed to manual review. It remains unverified until an Admin completes review.',
+            'data' => $service->present($verification),
+        ], 202);
     }
 
     public function verifyBank(Request $request, BusinessVerificationService $service): JsonResponse
@@ -43,7 +58,7 @@ class BusinessVerificationController extends Controller
         try {
             return response()->json(['success' => true, 'data' => $service->present($service->verifyBank($request->user(), $data['bank_account'], $data['ifsc'], $data['name'] ?? null, $data['phone'] ?? null))]);
         } catch (VerificationProviderException $exception) {
-            return $this->providerError($exception);
+            return $this->providerError($request, $exception);
         }
     }
 
@@ -61,7 +76,7 @@ class BusinessVerificationController extends Controller
             );
             return response()->json(['success' => true, 'data' => $data]);
         } catch (VerificationProviderException $exception) {
-            return $this->providerError($exception);
+            return $this->providerError($request, $exception);
         }
     }
 
@@ -75,7 +90,7 @@ class BusinessVerificationController extends Controller
         try {
             return response()->json(['success' => true, 'data' => $service->present($service->verifyPan($request->user(), $data['pan'], $data['name'] ?? null, $data['date_of_birth'] ?? null))]);
         } catch (VerificationProviderException $exception) {
-            return $this->providerError($exception);
+            return $this->providerError($request, $exception);
         }
     }
 
@@ -141,16 +156,20 @@ class BusinessVerificationController extends Controller
             $result = $resolver->test($data['verification_type'], $data);
             return response()->json(['success' => true, 'data' => $result->toArray()]);
         } catch (VerificationProviderException $exception) {
-            return $this->providerError($exception);
+            return $this->providerError($request, $exception);
         }
     }
 
-    private function providerError(VerificationProviderException $exception): JsonResponse
+    private function providerError(Request $request, VerificationProviderException $exception): JsonResponse
     {
+        $requestId = $request->header('X-Request-ID') ?: $request->header('X-Correlation-ID');
         $response = response()->json([
             'success' => false,
             'message' => $exception->getMessage(),
-            'error' => ['code' => $exception->errorCode],
+            'error' => array_filter([
+                'code' => $exception->errorCode,
+                'request_id' => $requestId,
+            ], static fn ($value) => $value !== null && $value !== ''),
         ], $exception->httpStatus);
         if ($exception->retryAfter > 0) {
             $response->header('Retry-After', (string) $exception->retryAfter);

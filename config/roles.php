@@ -40,6 +40,7 @@ return [
         'operations',
         'compliance',
         'procurement_manager',
+        'warranty_manager',
         'finance_manager',
         'technical_evaluator',
         'auditor',
@@ -64,6 +65,7 @@ return [
             'orders.view', 'orders.manage',
             'wallet.view_any', 'emd.manage',
             'audit.view', 'auction.result.view', 'winner.manage', 'fallback.manage', 'emd.refund', 'emd.forfeit', 'settlement.approve', 'settlement.complete',
+            'claims.view', 'claims.create', 'claims.update', 'claims.acknowledge', 'claims.assign', 'claims.approve', 'claims.reject', 'claims.close', 'claims.reopen', 'claims.override', 'claims.revoke', 'claims.financial_approve',
             'platform.config.update', 'otp.settings.manage', 'kyb.view', 'kyb.review', 'kyb.approve', 'kyb.reject', 'kyb.retry', 'kyb.settings.manage', 'kyb.audit.view',
         ],
 
@@ -81,12 +83,14 @@ return [
             'orders.view', 'orders.manage', 'kyb.view', 'kyb.review', 'kyb.approve', 'kyb.reject', 'kyb.retry', 'kyb.audit.view',
             'wallet.view_any', 'emd.manage',
             'audit.view', 'auction.result.view', 'winner.manage', 'fallback.manage', 'emd.refund', 'emd.forfeit', 'settlement.approve', 'settlement.complete',
+            'claims.view', 'claims.create', 'claims.update', 'claims.acknowledge', 'claims.assign',
         ],
 
         'compliance' => [
             ...$view,
             'vendors.approve', 'vendors.reject', 'vendors.suspend', 'vendors.update',
             'audit.view', 'auction.result.view',
+            'claims.view',
             'notifications.view', 'kyb.view',
         ],
 
@@ -97,7 +101,7 @@ return [
             'wallet.view', 'wallet.topup',
             'watchlist.manage', 'interest.mark',
             'orders.view_own', 'orders.pay',
-            'profile.manage', 'notifications.view', 'kyb.view',
+            'profile.manage', 'notifications.view', 'kyb.view', 'kyb.manual_review',
         ],
 
         'seller' => [
@@ -105,24 +109,33 @@ return [
             'auctions.create', 'auctions.update', 'auctions.submit',
             'lots.manage',
             'wallet.view', 'orders.view_own',
-            'profile.manage', 'notifications.view', 'kyb.view',
+            'profile.manage', 'notifications.view', 'kyb.view', 'kyb.manual_review',
         ],
 
         'procurement_manager' => [
             ...$view,
             'auctions.create', 'auctions.update', 'auctions.submit',
             'lots.manage', 'orders.view',
+            'claims.view', 'claims.create', 'claims.update', 'claims.acknowledge', 'claims.assign',
+        ],
+
+        'warranty_manager' => [
+            ...$view,
+            'claims.view', 'claims.create', 'claims.update', 'claims.acknowledge', 'claims.assign',
+            'claims.approve', 'claims.reject', 'claims.close', 'claims.reopen',
         ],
 
         'finance_manager' => [
             ...$view,
             'wallet.view_any', 'emd.manage', 'orders.view', 'orders.manage', 'auction.result.view', 'emd.refund', 'emd.forfeit', 'settlement.approve', 'settlement.complete',
             'payments.manage',
+            'claims.view', 'claims.financial_approve',
         ],
 
         'technical_evaluator' => [
             ...$view,
             'auctions.evaluate',
+            'claims.view', 'claims.create', 'claims.update', 'claims.acknowledge', 'claims.assign',
         ],
 
         'auditor' => [
@@ -141,6 +154,7 @@ return [
         'buyer' => 'Buyer',
         'seller' => 'Seller',
         'procurement_manager' => 'Procurement Manager',
+        'warranty_manager' => 'Warranty Manager',
         'finance_manager' => 'Finance Controller',
         'technical_evaluator' => 'Technical Evaluator',
         'auditor' => 'Auditor',

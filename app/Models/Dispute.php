@@ -13,6 +13,11 @@ class Dispute extends Model
     protected $casts = [
         'claim_amount' => 'float',
         'resolved_at' => 'datetime',
+        'acknowledged_at' => 'datetime',
+        'reopened_at' => 'datetime',
+        'revoked_at' => 'datetime',
+        'financial_amount' => 'float',
+        'financial_approved_at' => 'datetime',
     ];
 
     public function auction(): BelongsTo

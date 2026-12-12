@@ -115,6 +115,7 @@ Route::prefix('v1')->group(function () {
         Route::get('kyb/status', [BusinessVerificationController::class, 'status'])->middleware('permission:kyb.view');
         Route::get('kyb/history', [BusinessVerificationController::class, 'history'])->middleware('permission:kyb.view');
         Route::post('kyb/gstin/verify', [BusinessVerificationController::class, 'verifyGstin'])->middleware('permission:kyb.view');
+        Route::post('kyb/gstin/manual-review', [BusinessVerificationController::class, 'requestGstinManualReview'])->middleware('permission:kyb.manual_review');
         Route::post('kyb/pan/verify', [BusinessVerificationController::class, 'verifyPan'])->middleware('permission:kyb.view');
         Route::post('kyb/bank/verify', [BusinessVerificationController::class, 'verifyBank'])->middleware('permission:kyb.view');
         Route::get('kyb/bank/ifsc/{ifsc}', [BusinessVerificationController::class, 'lookupIfsc'])->middleware('permission:kyb.view');
@@ -433,8 +434,19 @@ Route::prefix('v1')->group(function () {
         Route::post('disputes', [DisputeController::class, 'store']);
         Route::post('disputes/{code}/messages', [DisputeController::class, 'addTimelineMessage']);
         Route::post('disputes/{code}/evidence', [DisputeController::class, 'uploadEvidence']);
+        Route::post('disputes/{code}/acknowledge', [DisputeController::class, 'acknowledge'])->middleware('permission:claims.acknowledge');
+        Route::post('disputes/{code}/assign', [DisputeController::class, 'assign'])->middleware('permission:claims.assign');
+        Route::patch('disputes/{code}', [DisputeController::class, 'update'])->middleware('permission:claims.update');
+        Route::post('disputes/{code}/approve', [DisputeController::class, 'approve'])->middleware('permission:claims.approve');
+        Route::post('disputes/{code}/reject', [DisputeController::class, 'reject'])->middleware('permission:claims.reject');
+        Route::post('disputes/{code}/close', [DisputeController::class, 'close'])->middleware('permission:claims.close');
+        Route::post('disputes/{code}/reopen', [DisputeController::class, 'reopen'])->middleware('permission:claims.reopen');
+        Route::post('disputes/{code}/override', [DisputeController::class, 'override'])->middleware('permission:claims.override');
+        Route::post('disputes/{code}/revoke', [DisputeController::class, 'revoke'])->middleware('permission:claims.revoke');
+        Route::post('disputes/{code}/financial-action', [DisputeController::class, 'requestFinancialAction'])->middleware('permission:claims.update');
+        Route::post('disputes/{code}/financial-action/decision', [DisputeController::class, 'approveFinancialAction'])->middleware('permission:claims.financial_approve');
         Route::post('disputes/{code}/resolve', [DisputeController::class, 'resolve'])
-            ->middleware('permission:audit.view');
+            ->middleware('permission:claims.close');
 
         /* team members (org/vendor scoped) */
         Route::middleware('token.context:public')->group(function () {

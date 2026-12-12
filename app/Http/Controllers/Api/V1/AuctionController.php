@@ -141,8 +141,21 @@ class AuctionController extends Controller
         $user = $request->user();
 
         $isStaff = $user->hasPermission('auctions.approve') || $user->hasPermission('auctions.create_any');
-        if (! $isStaff && ! $user->hasRole('seller')) {
-            abort(403, 'Only sellers or authorized operations staff can create auctions.');
+        $canCreate = $user->hasPermission('auctions.create');
+
+        // The route already requires auctions.create, but keep this guard
+        // explicit because the controller is also exercised directly by
+        // integrations and tests. Procurement/Auction Manager staff can
+        // create their own drafts even though they cannot approve them.
+        if (! $canCreate) {
+            abort(403, 'Only accounts with auction creation permission can create auctions.');
+        }
+
+        // Selecting an approved client changes ownership and must remain an
+        // elevated staff operation. A creator without create_any/approve may
+        // only create an auction for their own account.
+        if (! $isStaff && ! empty($data['client_code'])) {
+            abort(403, 'You are not authorized to create an auction for another client.');
         }
 
         // Operations staff may create an auction for an approved client. The

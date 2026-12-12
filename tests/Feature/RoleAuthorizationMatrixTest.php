@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Auction;
 use App\Models\AuctionResult;
+use App\Models\Vendor;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -23,6 +24,36 @@ class RoleAuthorizationMatrixTest extends TestCase
             'title' => 'Buyer must not create this',
             'company' => 'Buyer company',
         ])->assertForbidden();
+    }
+
+    public function test_auction_manager_can_create_an_own_draft(): void
+    {
+        $user = User::factory()->create([
+            'role' => 'procurement_manager',
+            'status' => 'active',
+        ]);
+        $vendor = Vendor::create([
+            'user_id' => $user->id,
+            'company_name' => 'Auction Manager Company',
+            'contact_name' => 'Auction Manager',
+            'email' => $user->email,
+            'phone' => '9999999999',
+            'status' => 'approved',
+        ]);
+        $user->update(['vendor_id' => $vendor->id]);
+
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/v1/auctions', [
+            'title' => 'Auction Manager Draft',
+            'company' => 'Auction Manager Company',
+            'direction' => 'forward',
+            'lot_type' => 'single',
+            'quantity' => '10',
+            'uom' => 'MT',
+            'schedule_start' => now()->addDay()->toISOString(),
+        ])->assertCreated()
+            ->assertJsonPath('data.status', 'draft');
     }
 
     public function test_seller_cannot_place_a_bid_even_on_a_live_auction(): void

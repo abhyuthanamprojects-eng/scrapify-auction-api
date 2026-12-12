@@ -24,6 +24,7 @@ class User extends Authenticatable
         'buyer',
         'seller',
         'procurement_manager',
+        'warranty_manager',
         'finance_manager',
         'technical_evaluator',
         'auditor',

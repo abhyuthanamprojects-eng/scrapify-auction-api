@@ -113,9 +113,7 @@ class AuthController extends Controller
             ->first();
 
         if (! $user || ! Hash::check($data['password'], $user->password)) {
-            throw ValidationException::withMessages([
-                'identifier' => 'These credentials do not match our records.',
-            ]);
+            $this->throwInvalidCredentials();
         }
 
         if (! $user->isPublicUser()) {
@@ -123,28 +121,21 @@ class AuthController extends Controller
                 'auth_context' => 'public-web',
                 'reason_code' => 'ADMIN_LOGIN_NOT_ALLOWED_HERE',
             ]);
-            return $this->contextDenied(
-                'This account must sign in through the Admin Portal.',
-                'ADMIN_LOGIN_NOT_ALLOWED_HERE'
-            );
+            $this->throwInvalidCredentials();
         }
 
         // The selector is only a user-facing context hint. The persisted role
         // remains authoritative and a mismatch must never mint a token.
         if (isset($data['login_context']) && strtolower($data['login_context']) !== $user->role) {
-            $expected = ucfirst($user->role);
             AuditLogger::writeFor($user, 'Rejected login for mismatched public role context', 'User', $user->uuid, [
                 'auth_context' => 'public-web',
                 'reason_code' => 'ROLE_CONTEXT_MISMATCH',
             ]);
-            return response()->json([
-                'message' => "This account is registered as a {$expected}. Please sign in using {$expected} Login.",
-                'error' => ['code' => 'ROLE_CONTEXT_MISMATCH', 'account_role' => $user->role],
-            ], 403);
+            $this->throwInvalidCredentials();
         }
 
         if ($user->status !== 'active') {
-            throw ValidationException::withMessages(['identifier' => 'This account is not active.']);
+            $this->throwInvalidCredentials();
         }
 
         $user->update(['last_login_at' => now()]);
@@ -178,9 +169,7 @@ class AuthController extends Controller
             ->first();
 
         if (! $user || ! Hash::check($data['password'], $user->password)) {
-            throw ValidationException::withMessages([
-                'identifier' => 'These credentials do not match an authorized admin account.',
-            ]);
+            $this->throwInvalidCredentials();
         }
 
         if (! $user->isAdmin()) {
@@ -188,17 +177,11 @@ class AuthController extends Controller
                 'auth_context' => 'admin-panel',
                 'reason_code' => 'ADMIN_ROLE_REQUIRED',
             ]);
-            return $this->contextDenied(
-                'Only authorized internal staff may sign in to the Admin Portal.',
-                'ADMIN_ROLE_REQUIRED'
-            );
+            $this->throwInvalidCredentials();
         }
 
         if ($user->status !== 'active') {
-            return $this->contextDenied(
-                'This admin account is not active.',
-                'ADMIN_ACCOUNT_INACTIVE'
-            );
+            $this->throwInvalidCredentials();
         }
 
         $user->update(['last_login_at' => now()]);
@@ -251,10 +234,7 @@ class AuthController extends Controller
 
         if ($user) {
             if (! $user->isPublicUser()) {
-                return $this->contextDenied(
-                    'This account must sign in through the Admin Portal.',
-                    'ADMIN_LOGIN_NOT_ALLOWED_HERE'
-                );
+                $this->throwInvalidCredentials();
             }
 
             if ($phone !== null && $phone !== $user->phone) {
@@ -417,14 +397,8 @@ class AuthController extends Controller
         $identifier = $this->normalizeOtpIdentifier($data['identifier']);
         if ($data['purpose'] === 'login') {
             $user = User::where('email', $identifier)->orWhere('phone', $identifier)->first();
-            if (! $user) {
-                throw ValidationException::withMessages(['identifier' => 'No account exists for this email or mobile number.']);
-            }
-            if (! $user->isPublicUser()) {
-                return $this->contextDenied('This account must sign in through the Admin Portal.', 'ADMIN_LOGIN_NOT_ALLOWED_HERE');
-            }
-            if ($user->status !== 'active') {
-                throw ValidationException::withMessages(['identifier' => 'This account is not active.']);
+            if (! $user || ! $user->isPublicUser() || $user->status !== 'active') {
+                return $this->genericOtpResponse();
             }
         }
         $result = $this->otpService->request($identifier, $data['purpose']);
@@ -452,11 +426,8 @@ class AuthController extends Controller
         $identifier = $this->normalizeOtpIdentifier($data['identifier']);
         if ($data['purpose'] === 'login') {
             $user = User::where('email', $identifier)->orWhere('phone', $identifier)->first();
-            if (! $user) {
-                throw ValidationException::withMessages(['identifier' => 'No account exists for this email or mobile number.']);
-            }
-            if (! $user->isPublicUser()) {
-                return $this->contextDenied('This account must sign in through the Admin Portal.', 'ADMIN_LOGIN_NOT_ALLOWED_HERE');
+            if (! $user || ! $user->isPublicUser() || $user->status !== 'active') {
+                return $this->genericOtpResponse();
             }
         }
         $result = $this->otpService->resend($identifier, $data['purpose']);
@@ -498,15 +469,8 @@ class AuthController extends Controller
             return response()->json(['verified' => true, 'user' => null, 'token' => null]);
         }
 
-        if (! $user) {
-            throw ValidationException::withMessages(['identifier' => 'No account exists for this identifier.']);
-        }
-
-        if (! $user->isPublicUser()) {
-            return $this->contextDenied(
-                'This account must sign in through the Admin Portal.',
-                'ADMIN_LOGIN_NOT_ALLOWED_HERE'
-            );
+        if (! $user || ! $user->isPublicUser() || $user->status !== 'active') {
+            $this->throwInvalidCredentials();
         }
 
         $user->forceFill([
@@ -554,6 +518,22 @@ class AuthController extends Controller
             'message' => $message,
             'error' => ['code' => $code],
         ], 403);
+    }
+
+    private function throwInvalidCredentials(): void
+    {
+        throw ValidationException::withMessages([
+            'identifier' => 'Invalid email/mobile or password.',
+        ]);
+    }
+
+    private function genericOtpResponse(): JsonResponse
+    {
+        return response()->json([
+            'message' => 'If an eligible account exists, an OTP will be sent.',
+            'otp_length' => 4,
+            'resend_after' => 60,
+        ]);
     }
 
     private function normalizeLookupIdentifier(string $identifier): string

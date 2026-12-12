@@ -24,11 +24,38 @@ class AuthenticationContextSeparationTest extends TestCase
             'password' => 'password',
         ]);
 
-        $response->assertForbidden()
-            ->assertJsonPath('error.code', 'ADMIN_LOGIN_NOT_ALLOWED_HERE')
+        $response->assertUnprocessable()
+            ->assertJsonPath('errors.identifier.0', 'Invalid email/mobile or password.')
+            ->assertJsonMissingPath('error.code')
             ->assertJsonMissingPath('token');
 
         $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_public_login_does_not_distinguish_internal_unknown_or_wrong_credentials(): void
+    {
+        $admin = User::factory()->create([
+            'email' => 'hidden-operator@scrapify.test',
+            'role' => 'operations',
+            'status' => 'active',
+        ]);
+
+        $internal = $this->postJson('/api/v1/auth/login', [
+            'identifier' => $admin->email,
+            'password' => 'password',
+        ]);
+        $unknown = $this->postJson('/api/v1/auth/login', [
+            'identifier' => 'does-not-exist@scrapify.test',
+            'password' => 'password',
+        ]);
+
+        $internal->assertUnprocessable()
+            ->assertJsonPath('errors.identifier.0', 'Invalid email/mobile or password.')
+            ->assertJsonMissingPath('error.code');
+        $unknown->assertUnprocessable()
+            ->assertJsonPath('errors.identifier.0', 'Invalid email/mobile or password.')
+            ->assertJsonMissingPath('error.code');
+        $this->assertSame($internal->json(), $unknown->json());
     }
 
     public function test_public_credentials_are_rejected_by_admin_login_without_a_token(): void
@@ -44,8 +71,9 @@ class AuthenticationContextSeparationTest extends TestCase
             'password' => 'password',
         ]);
 
-        $response->assertForbidden()
-            ->assertJsonPath('error.code', 'ADMIN_ROLE_REQUIRED')
+        $response->assertUnprocessable()
+            ->assertJsonPath('errors.identifier.0', 'Invalid email/mobile or password.')
+            ->assertJsonMissingPath('error.code')
             ->assertJsonMissingPath('token');
 
         $this->assertDatabaseCount('personal_access_tokens', 0);
@@ -126,7 +154,9 @@ class AuthenticationContextSeparationTest extends TestCase
             'password' => 'password',
             'login_context' => 'seller',
         ]);
-        $response->assertForbidden()->assertJsonPath('error.code', 'ROLE_CONTEXT_MISMATCH');
+        $response->assertUnprocessable()
+            ->assertJsonPath('errors.identifier.0', 'Invalid email/mobile or password.')
+            ->assertJsonMissingPath('error.code');
         $this->assertDatabaseCount('personal_access_tokens', 0);
     }
 

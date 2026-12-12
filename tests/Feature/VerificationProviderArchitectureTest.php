@@ -65,6 +65,43 @@ class VerificationProviderArchitectureTest extends TestCase
         $this->assertSame('SANDBOX', VerificationProviderRequest::query()->value('provider'));
     }
 
+    public function test_authentication_failure_is_traceable_and_can_enter_manual_review(): void
+    {
+        $user = $this->user();
+        Sanctum::actingAs($user);
+        Http::fake([
+            '*test-api.sandbox.co.in/authenticate' => Http::response(['message' => 'invalid credentials'], 401),
+        ]);
+
+        $this->withHeader('X-Request-ID', 'web-gst-auth-failure-001')
+            ->postJson('/api/v1/kyb/gstin/verify', ['gstin' => '29AAICP2912R1ZR'])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'PROVIDER_AUTH_FAILED')
+            ->assertJsonPath('error.request_id', 'web-gst-auth-failure-001');
+
+        $this->postJson('/api/v1/kyb/gstin/manual-review', [
+            'gstin' => '27AAACP2912R1ZT',
+            'reason' => 'This different GSTIN must not inherit the failed request.',
+        ])->assertUnprocessable();
+
+        $this->postJson('/api/v1/kyb/gstin/manual-review', [
+            'gstin' => '29AAICP2912R1ZR',
+            'reason' => 'The GST provider could not authenticate during registration.',
+        ])->assertStatus(202)
+            ->assertJsonPath('data.gstin_status', 'GSTIN_REVIEW_REQUIRED')
+            ->assertJsonPath('data.overall_kyb_status', 'REVIEW_REQUIRED');
+
+        $this->assertDatabaseHas('business_verifications', [
+            'user_id' => $user->id,
+            'gstin_status' => 'GSTIN_REVIEW_REQUIRED',
+            'last_error_code' => 'MANUAL_REVIEW_REQUESTED',
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'GST_MANUAL_REVIEW_REQUESTED',
+            'entity_type' => 'business_verification',
+        ]);
+    }
+
     public function test_sandbox_bank_verification_authenticates_and_uses_penniless_endpoint(): void
     {
         $user = $this->user();
