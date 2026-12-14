@@ -44,6 +44,7 @@ jobs:
           BASE_SHA: ${{ github.event.before }}
         run: bash scripts/security-scan.sh
 
+  # Deploy only after the security scan passes for this commit.
   deploy:
     name: Deploy to production
     needs: preflight
