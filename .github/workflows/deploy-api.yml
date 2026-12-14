@@ -18,6 +18,7 @@ concurrency:
 
 jobs:
   preflight:
+    name: Security scan
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -44,6 +45,7 @@ jobs:
         run: bash scripts/security-scan.sh
 
   deploy:
+    name: Deploy to production
     needs: preflight
     runs-on: ubuntu-latest
     environment: production
