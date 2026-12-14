@@ -22,3 +22,7 @@ jobs:
           BASE_SHA: ${{ github.event.before }}
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/security-scan.sh
+      - name: Run Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

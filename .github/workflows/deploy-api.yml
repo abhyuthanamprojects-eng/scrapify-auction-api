@@ -156,8 +156,12 @@ jobs:
             if [ -f "$DEPLOY_PATH/repo/public/robots.txt" ]; then cp "$DEPLOY_PATH/repo/public/robots.txt" "$DEPLOY_PATH/public_html/robots.txt"; fi
             if [ -f "$DEPLOY_PATH/repo/public/favicon.ico" ]; then cp "$DEPLOY_PATH/repo/public/favicon.ico" "$DEPLOY_PATH/public_html/favicon.ico"; fi
 
-            # 4. Create .htaccess for URL rewriting
+            # 4. Create .htaccess for URL rewriting and strip server disclosure headers
             cat > $DEPLOY_PATH/public_html/.htaccess << 'HTEOF'
+            <IfModule mod_headers.c>
+                Header always unset X-Powered-By
+                Header always unset Server
+            </IfModule>
             <IfModule mod_rewrite.c>
                 RewriteEngine On
                 RewriteBase /
@@ -172,8 +176,12 @@ jobs:
             </IfModule>
             HTEOF
 
-            # 5. Create storage symlink manually (exec() is disabled)
+            # 5. Create storage symlink manually (exec() is disabled) and ensure QA photos exist
             ln -sfn "$DEPLOY_PATH/storage/app/public" "$DEPLOY_PATH/public_html/storage"
+            if [ -d "$DEPLOY_PATH/resources/qa-auction-images" ]; then
+              mkdir -p "$DEPLOY_PATH/storage/app/public/auction-photos/qa"
+              cp -n "$DEPLOY_PATH/resources/qa-auction-images/"*.png "$DEPLOY_PATH/storage/app/public/auction-photos/qa/" 2>/dev/null || true
+            fi
 
             # 6. Setup .env — preserve existing, create from example on first deploy
             echo "✓ Setting up .env..."

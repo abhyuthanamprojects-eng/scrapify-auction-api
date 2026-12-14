@@ -7,12 +7,13 @@ use App\Models\GeneralSetting;
 use App\Services\GeneralSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class PlatformConfigController extends Controller
 {
     public function show(): JsonResponse
     {
-        return response()->json([
+        $payload = Cache::remember('platform_config:show', 300, fn (): array => [
             'vendor_registration_fee' => GeneralSettings::decimal('vendor_registration_fee', (float) config('scrapify.vendor_registration_fee')),
             'web_registration_fee_required' => GeneralSettings::bool('web_registration_fee_required', true),
             'mobile_registration_fee_required' => GeneralSettings::bool('mobile_registration_fee_required', false),
@@ -86,6 +87,8 @@ class PlatformConfigController extends Controller
                 'app_description' => GeneralSettings::string('app_description', 'Browse live auctions, place bids in real-time, track orders, and manage your auction portfolio — all from your mobile device.'),
             ],
         ]);
+
+        return response()->json($payload);
     }
 
     public function update(Request $request): JsonResponse

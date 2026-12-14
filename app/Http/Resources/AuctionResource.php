@@ -26,12 +26,11 @@ class AuctionResource extends JsonResource
         $isLive = in_array($effectiveStatus, ['live', 'extended', 'paused'], true);
         $adminTerms = $this->currentTermsVersion?->rules['admin_terms'] ?? null;
         if (! is_array($adminTerms)) {
-            $adminTerms = TermsCondition::active()
-                ->where('type', '!=', 'registration')
-                ->forCategory($this->category_id, $this->subcategory_id)
-                ->orderBy('sort_order')
-                ->orderBy('id')
-                ->get(['id', 'title', 'content', 'type', 'applicable_to', 'category_id', 'sort_order'])
+            $categoryIds = array_values(array_filter([$this->category_id, $this->subcategory_id]));
+            $adminTerms = TermsCondition::cachedActive()
+                ->filter(fn (TermsCondition $tc) => $tc->type !== 'registration'
+                    && ($tc->category_id === null || in_array($tc->category_id, $categoryIds, true)))
+                ->values()
                 ->toArray();
         }
         $termsAccepted = (bool) ($user && $this->current_terms_version_id
@@ -126,8 +125,13 @@ class AuctionResource extends JsonResource
                 ->map(function ($photo) {
                     $url = (string) ($photo->url ?? '');
                     $path = (string) ($photo->path ?? '');
-                    if ($path !== '' && ($url === '' || preg_match('/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i', $url))) {
-                        return Storage::disk('public')->url($path);
+                    if ($path !== '') {
+                        if (! Storage::disk('public')->exists($path)) {
+                            return null;
+                        }
+                        if ($url === '' || preg_match('/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i', $url)) {
+                            return Storage::disk('public')->url($path);
+                        }
                     }
                     return $url;
                 })

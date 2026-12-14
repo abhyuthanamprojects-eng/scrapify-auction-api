@@ -53,7 +53,7 @@ class AuctionController extends Controller
         $isStaff = $user && $user->hasPermission('auctions.approve');
 
         $q = Auction::query()
-            ->with(['organization', 'category', 'photos', 'lots'])
+            ->with(['organization', 'category', 'subcategory', 'template', 'currentTermsVersion', 'photos', 'lots'])
             ->withCount('interestedBidders');
 
         if (! $isStaff) {
@@ -118,7 +118,7 @@ class AuctionController extends Controller
     public function show(Request $request, string $code): AuctionResource
     {
         $auction = Auction::where('code', $code)
-            ->with(['organization', 'category', 'photos', 'lots', 'extensions'])
+            ->with(['organization', 'category', 'subcategory', 'template', 'currentTermsVersion', 'photos', 'lots', 'extensions'])
             ->withCount('interestedBidders')
             ->firstOrFail();
 
