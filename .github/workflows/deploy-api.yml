@@ -1,6 +1,8 @@
 name: Deploy Laravel API to Hostinger
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       confirm:
@@ -23,17 +25,22 @@ jobs:
       - name: Check out selected commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Require main branch and explicit confirmation
+      - name: Validate deployment trigger
         env:
           DEPLOY_REF: ${{ github.ref }}
+          DEPLOY_EVENT: ${{ github.event_name }}
           CONFIRM: ${{ inputs.confirm }}
         run: |
           test "$DEPLOY_REF" = "refs/heads/main"
-          test "$CONFIRM" = "DEPLOY"
+          if [ "$DEPLOY_EVENT" = "workflow_dispatch" ]; then
+            test "$CONFIRM" = "DEPLOY"
+          fi
       - name: Run security scan before deployment
+        env:
+          BASE_SHA: ${{ github.event.before }}
         run: bash scripts/security-scan.sh
 
   deploy:
@@ -46,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Build production dependencies
@@ -75,7 +82,10 @@ jobs:
 
       - name: Deploy to Hostinger
         uses: appleboy/ssh-action@v1.2.1
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
         with:
+          envs: DEPLOY_SHA
           host: ${{ secrets.HOSTINGER_HOST }}
           port: ${{ secrets.HOSTINGER_PORT }}
           username: ${{ secrets.HOSTINGER_USER }}
@@ -103,16 +113,14 @@ jobs:
 
             mkdir -p "$DEPLOY_PATH"
 
-            # 1. Clone or update repository
-            if [ -d "$DEPLOY_PATH/repo/.git" ]; then
-              echo "✓ Updating repository..."
-              cd $DEPLOY_PATH/repo
-              git fetch --prune origin main
-              git reset --hard origin/main
-            else
-              echo "✓ Cloning repository..."
-              git clone --depth 1 "$REPO_URL" "$DEPLOY_PATH/repo"
+            # 1. Check out the same commit used for preflight and Composer.
+            if [ ! -d "$DEPLOY_PATH/repo/.git" ]; then
+              git clone --no-checkout --depth 1 --branch main "$REPO_URL" "$DEPLOY_PATH/repo"
             fi
+            cd "$DEPLOY_PATH/repo"
+            git fetch --depth 1 origin "$DEPLOY_SHA"
+            test "$(git rev-parse FETCH_HEAD)" = "$DEPLOY_SHA"
+            git reset --hard "$DEPLOY_SHA"
 
             # 2. Copy Laravel app files to parent directory (NOT public_html)
             echo "✓ Syncing Laravel app files..."
