@@ -77,7 +77,7 @@ class AdminUserController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'unique:users,email'],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:20', new IndianMobileNumber()],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:20', new IndianMobileNumber(), 'unique:users,phone'],
             'password' => ['required', 'string', \Illuminate\Validation\Rules\Password::min(8)->mixedCase()->numbers()->symbols()],
             'role' => ['required', Rule::in(User::ROLES)],
             'organization_code' => ['sometimes', 'nullable', 'string', 'exists:organizations,code'],
@@ -165,7 +165,7 @@ class AdminUserController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:120'],
             'email' => ['sometimes', 'email', Rule::unique('users', 'email')->ignore($user->id)],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:20', new IndianMobileNumber()],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:20', new IndianMobileNumber(), Rule::unique('users', 'phone')->ignore($user->id)],
             'role' => ['sometimes', Rule::in(User::ROLES)],
             'organization_code' => ['sometimes', 'nullable', 'string', 'exists:organizations,code'],
             'status' => ['sometimes', Rule::in(['active', 'inactive', 'suspended'])],

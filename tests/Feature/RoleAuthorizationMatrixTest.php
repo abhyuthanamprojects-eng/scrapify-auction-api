@@ -253,4 +253,71 @@ class RoleAuthorizationMatrixTest extends TestCase
         $this->assertDatabaseHas('auctions', ['id' => $auction->id, 'status' => 'published']);
         $this->assertDatabaseHas('auction_results', ['auction_id' => $auction->id]);
     }
+
+    public function test_public_team_endpoint_cannot_create_admin_accounts(): void
+    {
+        $seller = User::factory()->create(['role' => 'seller', 'status' => 'active']);
+        $token = $seller->createToken('public-web', ['public:web'])->plainTextToken;
+
+        $this->withToken($token)->postJson('/api/v1/team/members', [
+            'name' => 'Escalated Admin',
+            'email' => 'escalated.admin@example.com',
+            'password' => 'StrongPass@123',
+            'role' => 'admin',
+        ])->assertUnprocessable();
+
+        $this->assertDatabaseMissing('users', ['email' => 'escalated.admin@example.com']);
+    }
+
+    public function test_buyer_cannot_scan_gate_pass_or_answer_other_seller_clarification(): void
+    {
+        $sellerA = User::factory()->create(['role' => 'seller', 'status' => 'active']);
+        $sellerB = User::factory()->create(['role' => 'seller', 'status' => 'active']);
+        $buyer = User::factory()->create(['role' => 'buyer', 'status' => 'active']);
+
+        $auction = Auction::create([
+            'title' => 'Security scoping auction',
+            'company' => 'Seller A Co',
+            'status' => 'published',
+            'direction' => 'forward',
+            'submitted_by' => $sellerA->id,
+        ]);
+
+        $pass = \App\Models\GatePass::create([
+            'pass_number' => 'GP-2026-9999',
+            'qr_token' => 'SCRAPIFY-GP-TEST-9999',
+            'type' => 'inspection',
+            'auction_id' => $auction->id,
+            'visitor_name' => 'Buyer Visitor',
+            'company_name' => 'Buyer Co',
+            'facility_name' => 'Main Yard',
+            'valid_from' => now()->subHour(),
+            'valid_until' => now()->addDay(),
+            'status' => 'active',
+        ]);
+
+        Sanctum::actingAs($buyer);
+        $this->postJson("/api/v1/gate-passes/{$pass->qr_token}/scan")->assertForbidden();
+
+        $clarification = \App\Models\Clarification::create([
+            'auction_id' => $auction->id,
+            'vendor_id' => Vendor::create([
+                'user_id' => $buyer->id,
+                'company_name' => 'Buyer Co',
+                'contact_name' => 'Buyer',
+                'email' => $buyer->email,
+                'phone' => '8888888899',
+                'status' => 'approved',
+            ])->id,
+            'user_id' => $buyer->id,
+            'question' => 'Private question?',
+            'is_public' => false,
+            'status' => 'open',
+        ]);
+
+        Sanctum::actingAs($sellerB);
+        $this->postJson("/api/v1/auctions/{$auction->code}/clarifications/{$clarification->id}/answer", [
+            'answer' => 'Unauthorized cross-seller answer',
+        ])->assertForbidden();
+    }
 }

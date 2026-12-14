@@ -125,7 +125,7 @@ class DisputeController extends Controller
             abort_unless($vendorId, 422, 'A claim vendor is required.');
         }
 
-        $code = 'DISP-'.now()->year.'-'.str_pad((string) (Dispute::count() + 1), 4, '0', STR_PAD_LEFT);
+        $code = 'DISP-'.now()->year.'-'.str_pad((string) ((Dispute::max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT);
 
         $dispute = Dispute::create([
             'code' => $code,
@@ -207,7 +207,7 @@ class DisputeController extends Controller
 
         $validated = $request->validate([
             'title' => 'required|string|max:255',
-            'file' => 'required|file|max:10240',
+            'file' => 'required|file|mimes:jpg,jpeg,png,webp,pdf,mp4,mov,txt,csv,xlsx,docx|max:10240',
         ]);
 
         $path = $request->file('file')->store('dispute-evidence', 'public');

@@ -90,6 +90,11 @@ class ReportController extends Controller
             $tcs = $closing * $tcsPct / 100;
             $total = $closing + $gst + $tcs;
 
+            $reserve = (float) ($lot->reserve_price ?? 0);
+            $reserveMet = $auction->reserve_na
+                || $reserve <= 0
+                || ($auction->isReverse() ? $closing <= $reserve : $closing >= $reserve);
+
             return [
                 'sr_no' => $i + 1,
                 'lot_no' => $lot->code,
@@ -102,7 +107,7 @@ class ReportController extends Controller
                 'h1_bid_inr' => $closing,
                 'h1_bidder_name' => $top?->vendor_name ?? $auction->winner_name,
                 'h1_bidder_email' => $top?->vendor?->email,
-                'status' => $closing > 0 && $closing >= (float) $lot->reserve_price ? 'Sold' : 'Unsold',
+                'status' => $closing > 0 && $reserveMet ? 'Sold' : 'Unsold',
                 'closing_price_inr' => $closing,
                 'emd_hold_inr' => $emd,
                 'gst_pct' => $gstPct,

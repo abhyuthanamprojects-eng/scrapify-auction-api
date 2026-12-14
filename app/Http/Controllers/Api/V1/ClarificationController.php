@@ -12,13 +12,27 @@ use Illuminate\Http\Request;
 
 class ClarificationController extends Controller
 {
-    public function index(string $code): JsonResponse
+    public function index(Request $request, string $code): JsonResponse
     {
         $auction = Auction::where('code', $code)->firstOrFail();
-        $clarifications = Clarification::where('auction_id', $auction->id)
+        $user = $request->user();
+        $isStaff = $user?->hasPermission('auctions.approve');
+        $isSellerOwner = $user?->hasRole('seller') && (int) $auction->submitted_by === (int) $user->id;
+
+        $clarificationsQuery = Clarification::where('auction_id', $auction->id)
             ->with(['vendor', 'answeredBy'])
-            ->orderByDesc('created_at')
-            ->get();
+            ->orderByDesc('created_at');
+
+        if (! $isStaff && ! $isSellerOwner) {
+            $clarificationsQuery->where(function ($q) use ($user): void {
+                $q->where('is_public', true);
+                if ($user?->vendor_id) {
+                    $q->orWhere('vendor_id', $user->vendor_id);
+                }
+            });
+        }
+
+        $clarifications = $clarificationsQuery->get();
 
         $addenda = AuctionAddendum::where('auction_id', $auction->id)
             ->with(['publisher', 'acknowledgements'])
@@ -69,8 +83,13 @@ class ClarificationController extends Controller
 
     public function answerQuestion(Request $request, string $code, int $id): JsonResponse
     {
-        $clarification = Clarification::findOrFail($id);
+        $auction = Auction::where('code', $code)->firstOrFail();
+        $clarification = Clarification::where('auction_id', $auction->id)->findOrFail($id);
         $user = $request->user();
+        $isStaff = $user?->hasPermission('auctions.approve');
+        $isSellerOwner = $user?->hasRole('seller') && (int) $auction->submitted_by === (int) $user->id;
+
+        abort_unless($isStaff || $isSellerOwner, 403, 'You are not authorized to answer clarifications for this auction.');
 
         $validated = $request->validate([
             'answer' => 'required|string',
@@ -96,6 +115,10 @@ class ClarificationController extends Controller
     {
         $auction = Auction::where('code', $code)->firstOrFail();
         $user = $request->user();
+        $isStaff = $user?->hasPermission('auctions.approve');
+        $isSellerOwner = $user?->hasRole('seller') && (int) $auction->submitted_by === (int) $user->id;
+
+        abort_unless($isStaff || $isSellerOwner, 403, 'You are not authorized to publish addenda for this auction.');
 
         $validated = $request->validate([
             'title' => 'required|string|max:255',
@@ -126,7 +149,8 @@ class ClarificationController extends Controller
 
     public function acknowledgeAddendum(Request $request, string $code, int $addendumId): JsonResponse
     {
-        $addendum = AuctionAddendum::findOrFail($addendumId);
+        $auction = Auction::where('code', $code)->firstOrFail();
+        $addendum = AuctionAddendum::where('auction_id', $auction->id)->findOrFail($addendumId);
         $user = $request->user();
         $vendor = $user->vendor;
 

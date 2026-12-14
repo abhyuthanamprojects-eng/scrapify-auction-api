@@ -38,7 +38,7 @@ class CategoryController extends Controller
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
-        $data['slug'] = Str::slug($data['name']);
+        $data['slug'] = $this->uniqueSlug($data['name']);
 
         if (! isset($data['sort_order'])) {
             $data['sort_order'] = Category::max('sort_order') + 1;
@@ -78,7 +78,7 @@ class CategoryController extends Controller
         ]);
 
         if (isset($data['name'])) {
-            $data['slug'] = Str::slug($data['name']);
+            $data['slug'] = $this->uniqueSlug($data['name'], $category->id);
         }
 
         $category->update($data);
@@ -115,6 +115,22 @@ class CategoryController extends Controller
         $category->delete();
 
         return response()->json(['message' => 'Category deleted.']);
+    }
+
+    private function uniqueSlug(string $name, ?int $ignoreId = null): string
+    {
+        $base = Str::slug($name) ?: 'category';
+        $slug = $base;
+        $suffix = 2;
+
+        while (Category::where('slug', $slug)
+            ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
+            ->exists()) {
+            $slug = "{$base}-{$suffix}";
+            $suffix++;
+        }
+
+        return $slug;
     }
 
     private static function mapCategory(Category $c): array

@@ -60,7 +60,7 @@ class AwardController extends Controller
             'acceptance_hours' => 'nullable|integer|min:1|max:168',
         ]);
 
-        $awardCode = 'AWD-'.now()->year.'-'.str_pad((string) (Award::count() + 1), 4, '0', STR_PAD_LEFT);
+        $awardCode = 'AWD-'.now()->year.'-'.str_pad((string) ((Award::max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT);
         $deadline = now()->addHours($validated['acceptance_hours'] ?? 48);
 
         $award = Award::create([
@@ -116,16 +116,22 @@ class AwardController extends Controller
             // Auto-generate Sale / Purchase Order, exactly once for this award.
             $existing = Order::where('auction_id', $award->auction_id)->where('vendor_id', $vendor->id)->latest('id')->first();
             if ($existing) return $existing;
-            $gstAmount = round((float) $award->award_amount * 0.18, 2);
-            $tcsAmount = round((float) $award->award_amount * 0.01, 2);
+            $gstPct = (float) config('scrapify.gst_pct', 18);
+            $tcsPct = (float) config('scrapify.tcs_pct', 1);
+            $gstAmount = round((float) $award->award_amount * ($gstPct / 100), 2);
+            $tcsAmount = round((float) $award->award_amount * ($tcsPct / 100), 2);
             $total = round((float) $award->award_amount + $gstAmount + $tcsAmount, 2);
+            $emdApplied = (float) ($award->auction->emdTransactions()
+                ->where('vendor_id', $vendor->id)
+                ->when($award->lot_id, fn ($q) => $q->where('lot_id', $award->lot_id))
+                ->value('amount') ?? 0);
             return Order::create([
-                'code' => 'ORD-'.now()->year.'-'.str_pad((string) (Order::count() + 1), 4, '0', STR_PAD_LEFT),
+                'code' => Order::nextCode('ORD-'.now()->year.'-'),
                 'auction_id' => $award->auction_id, 'lot_id' => $award->lot_id, 'vendor_id' => $vendor->id, 'user_id' => $user->id,
-                'winning_amount' => $award->award_amount, 'emd_applied' => (float) $award->auction->emd_amount,
-                'gst_pct' => 18.00, 'gst_amount' => $gstAmount, 'tcs_pct' => 1.00, 'tcs_amount' => $tcsAmount,
-                'total_amount' => $total, 'balance_due' => max(0, $total - (float) $award->auction->emd_amount),
-                'status' => 'awaiting_payment', 'payment_due_at' => now()->addDays(2),
+                'winning_amount' => $award->award_amount, 'emd_applied' => $emdApplied,
+                'gst_pct' => $gstPct, 'gst_amount' => $gstAmount, 'tcs_pct' => $tcsPct, 'tcs_amount' => $tcsAmount,
+                'total_amount' => $total, 'balance_due' => max(0, round($total - $emdApplied, 2)),
+                'status' => 'awaiting_payment', 'payment_due_at' => now()->addHours((int) config('scrapify.payment_window_hours', 48)),
             ]);
         });
         AuditLogger::write('WINNER_ACCEPTED', 'award', (string) $award->id, ['auction_id' => $award->auction_id, 'vendor_id' => $vendor->id]);
@@ -155,9 +161,18 @@ class AwardController extends Controller
                 WinnerConfirmation::where('result_id', $result->id)->where('participant_id', $vendor->id)->where('rank', $award->rank)->update(['confirmation_status' => 'ACCEPTED', 'responded_at' => now(), 'response' => 'Admin recorded acceptance']);
                 $this->releaseFallbackHolds($award, $result);
             }
+            $gstPct = (float) config('scrapify.gst_pct', 18);
+            $tcsPct = (float) config('scrapify.tcs_pct', 1);
+            $gstAmount = round((float) $award->award_amount * ($gstPct / 100), 2);
+            $tcsAmount = round((float) $award->award_amount * ($tcsPct / 100), 2);
+            $total = round((float) $award->award_amount + $gstAmount + $tcsAmount, 2);
+            $emdApplied = (float) ($award->auction->emdTransactions()
+                ->where('vendor_id', $vendor->id)
+                ->when($award->lot_id, fn ($q) => $q->where('lot_id', $award->lot_id))
+                ->value('amount') ?? 0);
             return Order::firstOrCreate(
                 ['auction_id' => $award->auction_id, 'vendor_id' => $vendor->id],
-                ['code' => 'ORD-'.now()->year.'-'.str_pad((string) (Order::count() + 1), 4, '0', STR_PAD_LEFT), 'lot_id' => $award->lot_id, 'user_id' => $vendor->user_id, 'winning_amount' => $award->award_amount, 'emd_applied' => (float) $award->auction->emd_amount, 'gst_pct' => 18, 'gst_amount' => round((float) $award->award_amount * .18, 2), 'tcs_pct' => 1, 'tcs_amount' => round((float) $award->award_amount * .01, 2), 'total_amount' => round((float) $award->award_amount * 1.19, 2), 'balance_due' => max(0, round((float) $award->award_amount * 1.19, 2) - (float) $award->auction->emd_amount), 'status' => 'awaiting_payment', 'payment_due_at' => now()->addDays(2)]
+                ['code' => Order::nextCode('ORD-'.now()->year.'-'), 'lot_id' => $award->lot_id, 'user_id' => $vendor->user_id, 'winning_amount' => $award->award_amount, 'emd_applied' => $emdApplied, 'gst_pct' => $gstPct, 'gst_amount' => $gstAmount, 'tcs_pct' => $tcsPct, 'tcs_amount' => $tcsAmount, 'total_amount' => $total, 'balance_due' => max(0, round($total - $emdApplied, 2)), 'status' => 'awaiting_payment', 'payment_due_at' => now()->addHours((int) config('scrapify.payment_window_hours', 48))]
             );
         });
         AuditLogger::write('WINNER_ACCEPTED_BY_ADMIN', 'award', (string) $award->id, ['auction_id' => $award->auction_id, 'vendor_id' => $vendor->id]);
@@ -270,7 +285,7 @@ class AwardController extends Controller
             $result = $award->result ?: $award->auction->result;
             $fallbackAward = Award::firstOrCreate(
                 ['auction_id' => $award->auction_id, 'result_id' => $result?->id, 'winner_vendor_id' => $vendor->id, 'rank' => $offer->rank],
-                ['code' => 'AWD-'.now()->year.'-'.str_pad((string) (Award::count() + 1), 4, '0', STR_PAD_LEFT), 'award_amount' => $offer->offer_amount, 'status' => 'accepted', 'offered_at' => now(), 'accepted_at' => now(), 'acceptance_deadline' => now()],
+                ['code' => 'AWD-'.now()->year.'-'.str_pad((string) ((Award::max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT), 'award_amount' => $offer->offer_amount, 'status' => 'accepted', 'offered_at' => now(), 'accepted_at' => now(), 'acceptance_deadline' => now()],
             );
             $offer->award->auction->update(['winner_vendor_id' => $vendor->id, 'winner_name' => $vendor->company_name, 'final_price' => $offer->offer_amount, 'status' => 'closed']);
             if ($result) {

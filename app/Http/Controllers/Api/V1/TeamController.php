@@ -22,6 +22,9 @@ class TeamController extends Controller
             $q->where('organization_id', $user->organization_id);
         } elseif ($user->vendor_id) {
             $q->where('vendor_id', $user->vendor_id);
+        } else {
+            // Prevent unlinked public callers from enumerating unrelated accounts.
+            $q->whereKey($user->id);
         }
 
         if ($search = $request->query('search')) {
@@ -44,23 +47,14 @@ class TeamController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        $publicRoles = config('roles.public_roles', ['buyer', 'seller']);
         $roleMap = [
             'authorizedBidder' => 'buyer',
             'authorized_bidder' => 'buyer',
             'vendorAdmin' => 'seller',
             'vendor_admin' => 'seller',
-            'fieldInspector' => 'technical_evaluator',
-            'field_inspector' => 'technical_evaluator',
-            'financeApprover' => 'finance_manager',
-            'finance_approver' => 'finance_manager',
-            'admin' => 'admin',
             'buyer' => 'buyer',
             'seller' => 'seller',
-            'procurement_manager' => 'procurement_manager',
-            'warranty_manager' => 'warranty_manager',
-            'finance_manager' => 'finance_manager',
-            'technical_evaluator' => 'technical_evaluator',
-            'auditor' => 'auditor',
         ];
 
         if ($reqRole = $request->input('role')) {
@@ -80,9 +74,9 @@ class TeamController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'unique:users,email'],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:20', new IndianMobileNumber()],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:20', new IndianMobileNumber(), 'unique:users,phone'],
             'password' => ['required', 'string', \Illuminate\Validation\Rules\Password::min(8)->mixedCase()->numbers()->symbols()],
-            'role' => ['required', Rule::in(User::ROLES)],
+            'role' => ['required', Rule::in($publicRoles)],
             'status' => ['sometimes', Rule::in(['active', 'inactive', 'suspended'])],
         ]);
 
@@ -117,16 +111,14 @@ class TeamController extends Controller
             'You may only manage members in your own organization.',
         );
 
+        $publicRoles = config('roles.public_roles', ['buyer', 'seller']);
         $roleMap = [
             'authorizedBidder' => 'buyer',
             'authorized_bidder' => 'buyer',
             'vendorAdmin' => 'seller',
             'vendor_admin' => 'seller',
-            'fieldInspector' => 'technical_evaluator',
-            'field_inspector' => 'technical_evaluator',
-            'financeApprover' => 'finance_manager',
-            'finance_approver' => 'finance_manager',
-            'warranty_manager' => 'warranty_manager',
+            'buyer' => 'buyer',
+            'seller' => 'seller',
         ];
 
         if ($reqRole = $request->input('role')) {
@@ -146,8 +138,8 @@ class TeamController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:120'],
             'email' => ['sometimes', 'email', Rule::unique('users', 'email')->ignore($member->id)],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:20', new IndianMobileNumber()],
-            'role' => ['sometimes', Rule::in(User::ROLES)],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:20', new IndianMobileNumber(), Rule::unique('users', 'phone')->ignore($member->id)],
+            'role' => ['sometimes', Rule::in($publicRoles)],
             'status' => ['sometimes', Rule::in(['active', 'inactive', 'suspended'])],
         ]);
 

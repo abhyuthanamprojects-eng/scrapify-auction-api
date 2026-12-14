@@ -12,13 +12,24 @@ use Illuminate\Support\Str;
 
 class InspectionController extends Controller
 {
-    public function index(string $code): JsonResponse
+    public function index(Request $request, string $code): JsonResponse
     {
         $auction = Auction::where('code', $code)->firstOrFail();
-        $bookings = InspectionBooking::where('auction_id', $auction->id)
+        $user = $request->user();
+        $isStaff = $user?->hasPermission('auctions.approve') || $user?->hasPermission('orders.manage');
+        $isSellerOwner = $user?->hasRole('seller') && (int) $auction->submitted_by === (int) $user->id;
+
+        abort_unless($isStaff || $isSellerOwner || $user?->vendor_id, 403, 'You are not authorized to view inspections.');
+
+        $query = InspectionBooking::where('auction_id', $auction->id)
             ->with(['vendor', 'gatePass'])
-            ->orderBy('slot_date')
-            ->get();
+            ->orderBy('slot_date');
+
+        if (! $isStaff && ! $isSellerOwner) {
+            $query->where('vendor_id', $user->vendor_id);
+        }
+
+        $bookings = $query->get();
 
         return response()->json([
             'success' => true,
@@ -47,7 +58,7 @@ class InspectionController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        $bookingCode = 'INS-'.now()->year.'-'.str_pad((string) (InspectionBooking::count() + 1), 4, '0', STR_PAD_LEFT);
+        $bookingCode = 'INS-'.now()->year.'-'.str_pad((string) ((InspectionBooking::max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT);
 
         $booking = InspectionBooking::create([
             'code' => $bookingCode,
@@ -66,7 +77,7 @@ class InspectionController extends Controller
         ]);
 
         // Auto-generate Gate Pass with QR Token
-        $passNumber = 'GP-'.now()->year.'-'.str_pad((string) (GatePass::count() + 1), 4, '0', STR_PAD_LEFT);
+        $passNumber = 'GP-'.now()->year.'-'.str_pad((string) ((GatePass::max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT);
         $qrToken = 'SCRAPIFY-GP-'.$auction->code.'-'.strtoupper(Str::random(6));
 
         $gatePass = GatePass::create([
@@ -117,8 +128,12 @@ class InspectionController extends Controller
 
     public function scanGatePass(Request $request, string $qrToken): JsonResponse
     {
-        $pass = GatePass::where('qr_token', $qrToken)->firstOrFail();
+        $pass = GatePass::with('auction')->where('qr_token', $qrToken)->firstOrFail();
         $user = $request->user();
+        $isStaff = $user?->hasPermission('orders.manage') || $user?->hasPermission('auctions.approve');
+        $isSellerOwner = $user?->hasRole('seller') && $pass->auction && (int) $pass->auction->submitted_by === (int) $user->id;
+
+        abort_unless($isStaff || $isSellerOwner, 403, 'You are not authorized to scan this gate pass.');
 
         if ($pass->status === 'used') {
             return response()->json([
