@@ -125,7 +125,7 @@ class DisputeController extends Controller
             abort_unless($vendorId, 422, 'A claim vendor is required.');
         }
 
-        $code = 'DISP-'.now()->year.'-'.str_pad((string) ((Dispute::max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT);
+        $code = Dispute::nextCode();
 
         $dispute = Dispute::create([
             'code' => $code,

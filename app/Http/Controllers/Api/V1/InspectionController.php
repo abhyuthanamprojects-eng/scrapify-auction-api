@@ -8,6 +8,7 @@ use App\Models\GatePass;
 use App\Models\InspectionBooking;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class InspectionController extends Controller
@@ -58,10 +59,8 @@ class InspectionController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        $bookingCode = 'INS-'.now()->year.'-'.str_pad((string) ((InspectionBooking::max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT);
-
         $booking = InspectionBooking::create([
-            'code' => $bookingCode,
+            'code' => InspectionBooking::nextCode(),
             'auction_id' => $auction->id,
             'vendor_id' => $vendor->id,
             'user_id' => $user->id,
@@ -76,25 +75,33 @@ class InspectionController extends Controller
             'notes' => $validated['notes'] ?? null,
         ]);
 
-        // Auto-generate Gate Pass with QR Token
-        $passNumber = 'GP-'.now()->year.'-'.str_pad((string) ((GatePass::max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT);
-        $qrToken = 'SCRAPIFY-GP-'.$auction->code.'-'.strtoupper(Str::random(6));
+        // Auto-generate Gate Pass with QR Token using a locked prefix scan.
+        $gatePass = DB::transaction(function () use ($auction, $booking, $vendor, $validated) {
+            $prefix = 'GP-'.now()->year.'-';
+            $nextNumber = (GatePass::where('pass_number', 'like', $prefix.'%')
+                ->lockForUpdate()
+                ->pluck('pass_number')
+                ->map(fn (string $value) => (int) preg_replace('/\D/', '', substr($value, strlen($prefix))))
+                ->max() ?? 0) + 1;
+            $passNumber = $prefix.str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
+            $qrToken = 'SCRAPIFY-GP-'.$auction->code.'-'.strtoupper(Str::random(6));
 
-        $gatePass = GatePass::create([
-            'pass_number' => $passNumber,
-            'qr_token' => $qrToken,
-            'type' => 'inspection',
-            'auction_id' => $auction->id,
-            'inspection_booking_id' => $booking->id,
-            'vendor_id' => $vendor->id,
-            'visitor_name' => $validated['visitor_name'],
-            'company_name' => $vendor->company_name,
-            'facility_name' => $auction->plant ?? $auction->location ?? 'Main Yard',
-            'vehicle_number' => $validated['vehicle_number'] ?? null,
-            'valid_from' => now()->startOfDay(),
-            'valid_until' => now()->addDays(7)->endOfDay(),
-            'status' => 'active',
-        ]);
+            return GatePass::create([
+                'pass_number' => $passNumber,
+                'qr_token' => $qrToken,
+                'type' => 'inspection',
+                'auction_id' => $auction->id,
+                'inspection_booking_id' => $booking->id,
+                'vendor_id' => $vendor->id,
+                'visitor_name' => $validated['visitor_name'],
+                'company_name' => $vendor->company_name,
+                'facility_name' => $auction->plant ?? $auction->location ?? 'Main Yard',
+                'vehicle_number' => $validated['vehicle_number'] ?? null,
+                'valid_from' => now()->startOfDay(),
+                'valid_until' => now()->addDays(7)->endOfDay(),
+                'status' => 'active',
+            ]);
+        });
 
         return response()->json([
             'success' => true,
@@ -109,7 +116,7 @@ class InspectionController extends Controller
     public function verifyGatePass(string $qrToken): JsonResponse
     {
         $pass = GatePass::where('qr_token', $qrToken)
-            ->with(['auction', 'booking', 'order', 'vendor'])
+            ->with(['auction:id,code,title'])
             ->first();
 
         if (! $pass) {
@@ -120,9 +127,23 @@ class InspectionController extends Controller
             ], 404);
         }
 
+        // Public verification endpoint returns only non-PII pass validity details.
         return response()->json([
             'success' => true,
-            'data' => $pass,
+            'data' => [
+                'pass_number' => $pass->pass_number,
+                'qr_token' => $pass->qr_token,
+                'type' => $pass->type,
+                'facility_name' => $pass->facility_name,
+                'status' => $pass->status,
+                'valid_from' => $pass->valid_from?->toIso8601String(),
+                'valid_until' => $pass->valid_until?->toIso8601String(),
+                'scanned_at' => $pass->scanned_at?->toIso8601String(),
+                'auction' => $pass->auction ? [
+                    'code' => $pass->auction->code,
+                    'title' => $pass->auction->title,
+                ] : null,
+            ],
         ]);
     }
 

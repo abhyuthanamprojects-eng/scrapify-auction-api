@@ -12,5 +12,7 @@ class SettlementLedgerEntry extends Model
 
     public function emd(): BelongsTo { return $this->belongsTo(EmdTransaction::class); }
 
+    public function auction(): BelongsTo { return $this->belongsTo(Auction::class); }
+
     public function vendor(): BelongsTo { return $this->belongsTo(Vendor::class); }
 }
