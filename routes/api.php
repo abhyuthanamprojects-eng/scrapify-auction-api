@@ -54,13 +54,15 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('v1')->group(function () {
 
     /* ---------------------------------------------------------------- auth */
-    Route::post('auth/register', [AuthController::class, 'register']);
-    Route::post('auth/login', [AuthController::class, 'login']);
-    Route::post('admin/auth/login', [AuthController::class, 'adminLogin']);
+    Route::middleware('throttle:60,1')->group(function () {
+        Route::post('auth/register', [AuthController::class, 'register']);
+        Route::post('auth/login', [AuthController::class, 'login']);
+        Route::post('admin/auth/login', [AuthController::class, 'adminLogin']);
+        Route::post('auth/google', [AuthController::class, 'googleSignIn']);
+        Route::post('auth/verify-otp', [AuthController::class, 'verifyOtp']);
+    });
     Route::post('auth/request-otp', [AuthController::class, 'requestOtp']);
     Route::post('auth/resend-otp', [AuthController::class, 'resendOtp']);
-    Route::post('auth/google', [AuthController::class, 'googleSignIn']);
-    Route::post('auth/verify-otp', [AuthController::class, 'verifyOtp']);
 
     /* -------------------------------------------------------------- public */
     // Reachable without a token: the public listing, the token-access page and

@@ -2,13 +2,23 @@
 
 namespace App\Models;
 
+use App\Support\GeneratesCode;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Dispute extends Model
 {
+    use GeneratesCode;
+
     protected $guarded = [];
+
+    protected static int $codePad = 4;
+
+    protected static function codePrefix(): string
+    {
+        return 'DISP-'.now()->year.'-';
+    }
 
     protected $casts = [
         'claim_amount' => 'float',

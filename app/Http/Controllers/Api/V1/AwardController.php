@@ -60,7 +60,7 @@ class AwardController extends Controller
             'acceptance_hours' => 'nullable|integer|min:1|max:168',
         ]);
 
-        $awardCode = 'AWD-'.now()->year.'-'.str_pad((string) ((Award::max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT);
+        $awardCode = Award::nextCode();
         $deadline = now()->addHours($validated['acceptance_hours'] ?? 48);
 
         $award = Award::create([
@@ -285,7 +285,7 @@ class AwardController extends Controller
             $result = $award->result ?: $award->auction->result;
             $fallbackAward = Award::firstOrCreate(
                 ['auction_id' => $award->auction_id, 'result_id' => $result?->id, 'winner_vendor_id' => $vendor->id, 'rank' => $offer->rank],
-                ['code' => 'AWD-'.now()->year.'-'.str_pad((string) ((Award::max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT), 'award_amount' => $offer->offer_amount, 'status' => 'accepted', 'offered_at' => now(), 'accepted_at' => now(), 'acceptance_deadline' => now()],
+                ['code' => Award::nextCode(), 'award_amount' => $offer->offer_amount, 'status' => 'accepted', 'offered_at' => now(), 'accepted_at' => now(), 'acceptance_deadline' => now()],
             );
             $offer->award->auction->update(['winner_vendor_id' => $vendor->id, 'winner_name' => $vendor->company_name, 'final_price' => $offer->offer_amount, 'status' => 'closed']);
             if ($result) {
