@@ -199,6 +199,11 @@ class Auction extends Model
         return $this->hasMany(AuctionConfigSnapshot::class)->orderByDesc('version');
     }
 
+    public function notes(): HasMany
+    {
+        return $this->hasMany(AuctionNote::class)->latest('id');
+    }
+
     public function frozenConfig(string $key, mixed $fallback = null): mixed
     {
         return data_get($this->configSnapshot?->config, $key, $fallback);

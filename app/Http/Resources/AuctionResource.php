@@ -47,6 +47,14 @@ class AuctionResource extends JsonResource
             'code' => $this->code,
             'title' => $this->title,
             'company' => $this->company,
+            'customer' => [
+                'code' => $this->organization?->code,
+                'company_name' => $this->company ?: $this->organization?->company_name,
+            ],
+            'owner' => [
+                'id' => $this->submitted_by,
+                'name' => $this->submitted_by_name ?: $this->contact_name,
+            ],
             'plant' => $this->plant,
             'warehouse' => $this->warehouse,
             'warehouse_details' => $this->warehouse_details,
@@ -71,6 +79,13 @@ class AuctionResource extends JsonResource
             'starting_price_inr' => $this->starting_price !== null ? (float) $this->starting_price : null,
             'bid_increment_inr' => (float) $this->bid_increment,
             'emd_amount_inr' => (float) $this->emd_amount,
+            'emd_percentage' => $this->reserve_price > 0
+                ? round(((float) $this->emd_amount / (float) $this->reserve_price) * 100, 1)
+                : 0,
+            'anti_snipe_minutes' => (int) $this->frozenConfig(
+                'continuation_slot_minutes',
+                GeneralSettings::int('continuation_slot_minutes', 2),
+            ),
             'current_highest_inr' => $this->current_highest !== null ? (float) $this->current_highest : null,
             'bidders' => $this->bidders_count,
             'status' => $effectiveStatus,
@@ -138,6 +153,14 @@ class AuctionResource extends JsonResource
                 ->filter()
                 ->values()),
             'sub_lots' => LotResource::collection($this->whenLoaded('lots')),
+            'documents' => $this->whenLoaded('documents', fn () => $this->documents->map(fn ($doc) => [
+                'id' => $doc->id,
+                'doc_type' => $doc->doc_type,
+                'file_name' => $doc->file_name,
+                'status' => $doc->status,
+                'submission_version' => $doc->submission_version,
+                'created_at' => $doc->created_at?->toIso8601String(),
+            ])),
             'bids' => BidResource::collection($this->whenLoaded('bids')),
             'extensions' => $this->whenLoaded('extensions', fn () => $this->extensions->map(fn ($e) => [
                 'reason' => $e->reason,

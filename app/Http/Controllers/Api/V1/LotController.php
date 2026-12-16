@@ -14,19 +14,34 @@ use App\Services\GeneralSettings;
 
 class LotController extends Controller
 {
-    public function index(string $code): AnonymousResourceCollection
+    public function index(Request $request, string $code): AnonymousResourceCollection
     {
         $auction = Auction::where('code', $code)->firstOrFail();
+        $this->assertCanView($request, $auction);
 
         return LotResource::collection($auction->lots()->orderBy('id')->get());
     }
 
-    public function show(string $code, string $lotCode): LotResource
+    public function show(Request $request, string $code, string $lotCode): LotResource
     {
         $auction = Auction::where('code', $code)->firstOrFail();
+        $this->assertCanView($request, $auction);
 
         return new LotResource(
             $auction->lots()->where('code', $lotCode)->firstOrFail(),
+        );
+    }
+
+    private function assertCanView(Request $request, Auction $auction): void
+    {
+        if (in_array((string) $auction->status, ['published', 'live', 'extended', 'paused', 'closed'], true)) {
+            return;
+        }
+        $user = $request->user();
+        abort_unless(
+            $user && ($user->hasPermission('auctions.approve') || $auction->submitted_by === $user->id),
+            404,
+            'Auction not found.',
         );
     }
 
