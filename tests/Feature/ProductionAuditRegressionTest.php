@@ -170,5 +170,11 @@ class ProductionAuditRegressionTest extends TestCase
         $this->getJson('/api/v1/terms-conditions?type=registration&role=seller')
             ->assertOk()
             ->assertJsonCount(1, 'data');
+
+        // Confirm QA auction photo migration populates public storage when missing
+        $photoMigration = require database_path('migrations/2026_12_16_000100_sync_qa_auction_images_to_public_storage.php');
+        $photoMigration->up();
+        $this->assertTrue(\Illuminate\Support\Facades\Storage::disk('public')->exists('auction-photos/qa/qa-hms-ferrous-scrap.png'));
+        $this->assertTrue(\Illuminate\Support\Facades\Storage::disk('public')->exists('auction-photos/qa/qa-copper-wire-scrap.png'));
     }
 }
