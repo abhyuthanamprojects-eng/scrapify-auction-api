@@ -26,12 +26,11 @@ class AuctionResource extends JsonResource
         $isLive = in_array($effectiveStatus, ['live', 'extended', 'paused'], true);
         $adminTerms = $this->currentTermsVersion?->rules['admin_terms'] ?? null;
         if (! is_array($adminTerms)) {
-            $adminTerms = TermsCondition::active()
-                ->where('type', '!=', 'registration')
-                ->forCategory($this->category_id, $this->subcategory_id)
-                ->orderBy('sort_order')
-                ->orderBy('id')
-                ->get(['id', 'title', 'content', 'type', 'applicable_to', 'category_id', 'sort_order'])
+            $categoryIds = array_values(array_filter([$this->category_id, $this->subcategory_id]));
+            $adminTerms = TermsCondition::cachedActive()
+                ->filter(fn (TermsCondition $tc) => $tc->type !== 'registration'
+                    && ($tc->category_id === null || in_array($tc->category_id, $categoryIds, true)))
+                ->values()
                 ->toArray();
         }
         $termsAccepted = (bool) ($user && $this->current_terms_version_id
@@ -48,6 +47,14 @@ class AuctionResource extends JsonResource
             'code' => $this->code,
             'title' => $this->title,
             'company' => $this->company,
+            'customer' => [
+                'code' => $this->organization?->code,
+                'company_name' => $this->company ?: $this->organization?->company_name,
+            ],
+            'owner' => [
+                'id' => $this->submitted_by,
+                'name' => $this->submitted_by_name ?: $this->contact_name,
+            ],
             'plant' => $this->plant,
             'warehouse' => $this->warehouse,
             'warehouse_details' => $this->warehouse_details,
@@ -72,6 +79,13 @@ class AuctionResource extends JsonResource
             'starting_price_inr' => $this->starting_price !== null ? (float) $this->starting_price : null,
             'bid_increment_inr' => (float) $this->bid_increment,
             'emd_amount_inr' => (float) $this->emd_amount,
+            'emd_percentage' => $this->reserve_price > 0
+                ? round(((float) $this->emd_amount / (float) $this->reserve_price) * 100, 1)
+                : 0,
+            'anti_snipe_minutes' => (int) $this->frozenConfig(
+                'continuation_slot_minutes',
+                GeneralSettings::int('continuation_slot_minutes', 2),
+            ),
             'current_highest_inr' => $this->current_highest !== null ? (float) $this->current_highest : null,
             'bidders' => $this->bidders_count,
             'status' => $effectiveStatus,
@@ -126,14 +140,27 @@ class AuctionResource extends JsonResource
                 ->map(function ($photo) {
                     $url = (string) ($photo->url ?? '');
                     $path = (string) ($photo->path ?? '');
-                    if ($path !== '' && ($url === '' || preg_match('/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i', $url))) {
-                        return Storage::disk('public')->url($path);
+                    if ($path !== '') {
+                        if (! Storage::disk('public')->exists($path)) {
+                            return null;
+                        }
+                        if ($url === '' || preg_match('/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i', $url)) {
+                            return Storage::disk('public')->url($path);
+                        }
                     }
                     return $url;
                 })
                 ->filter()
                 ->values()),
             'sub_lots' => LotResource::collection($this->whenLoaded('lots')),
+            'documents' => $this->whenLoaded('documents', fn () => $this->documents->map(fn ($doc) => [
+                'id' => $doc->id,
+                'doc_type' => $doc->doc_type,
+                'file_name' => $doc->file_name,
+                'status' => $doc->status,
+                'submission_version' => $doc->submission_version,
+                'created_at' => $doc->created_at?->toIso8601String(),
+            ])),
             'bids' => BidResource::collection($this->whenLoaded('bids')),
             'extensions' => $this->whenLoaded('extensions', fn () => $this->extensions->map(fn ($e) => [
                 'reason' => $e->reason,

@@ -112,6 +112,12 @@ final class AuctionScheduleService
         if ($end && $now->greaterThanOrEqualTo($end)) {
             return 'closed';
         }
+        if (! $end && $auction->schedule_start && in_array($status, ['approved', 'published'], true)) {
+            $defaultEnd = $auction->schedule_start->copy()->addMinutes((int) $auction->frozenConfig('maximum_auction_duration_minutes', GeneralSettings::int('maximum_auction_duration_minutes', 120)));
+            if ($now->greaterThanOrEqualTo($defaultEnd)) {
+                return 'closed';
+            }
+        }
 
         if ($auction->schedule_start && $now->greaterThanOrEqualTo($auction->schedule_start)
             && in_array($status, ['approved', 'published'], true)) {

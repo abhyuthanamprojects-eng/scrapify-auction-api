@@ -25,9 +25,12 @@ return Application::configure(basePath: dirname(__DIR__))
             'token.context' => \App\Http\Middleware\EnsureTokenContext::class,
         ]);
 
+        $middleware->trustProxies(at: '*');
+
         // Every API route gets an optional user resolve so public endpoints can
         // vary their response for signed-in callers without requiring a token.
         $middleware->appendToGroup('api', \App\Http\Middleware\ResolveOptionalUser::class);
+        $middleware->appendToGroup('api', \App\Http\Middleware\SecurityHeaders::class);
 
         // This is a token API with no web login page. Never redirect guests
         // to a "login" route (it does not exist and turned every

@@ -327,7 +327,7 @@ class ReportController extends Controller
 
     private function filtered(Request $request)
     {
-        $q = Auction::query()->whereIn('status', ['live', 'closed', 'cancelled']);
+        $q = Auction::query()->whereIn('status', ['published', 'scheduled', 'approved', 'live', 'closed', 'cancelled']);
 
         if ($status = $request->query('status')) {
             $q->where('status', $status);

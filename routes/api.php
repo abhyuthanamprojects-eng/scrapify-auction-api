@@ -67,6 +67,7 @@ Route::prefix('v1')->group(function () {
     /* -------------------------------------------------------------- public */
     // Reachable without a token: the public listing, the token-access page and
     // the anonymous "Interested" click all predate registration.
+    Route::get('health', fn () => response()->json(['status' => 'ok']));
     Route::get('pincode/{pincode}', [PincodeController::class, 'lookup']);
     Route::get('categories', [CategoryController::class, 'index']);
     Route::get('categories/{categoryId}/auction-template', [AuctionTemplateController::class, 'forCategory']);
@@ -224,6 +225,10 @@ Route::prefix('v1')->group(function () {
             ->middleware(['permission:auctions.create', 'kyc.verified']);
         Route::patch('auctions/{code}', [AuctionController::class, 'update'])
             ->middleware('permission:auctions.update');
+        Route::get('auctions/{code}/notes', [AuctionController::class, 'notes'])
+            ->middleware(['token.context:admin', 'permission:auctions.approve']);
+        Route::post('auctions/{code}/notes', [AuctionController::class, 'storeNote'])
+            ->middleware(['token.context:admin', 'permission:auctions.approve']);
         Route::post('admin/auctions/{code}/photos', [AuctionController::class, 'uploadAdminPhoto'])
             ->middleware('permission:auctions.update');
         Route::delete('admin/auctions/{code}', [AuctionController::class, 'adminDestroy'])

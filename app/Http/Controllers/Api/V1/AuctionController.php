@@ -29,12 +29,14 @@ use App\Services\AuctionResultService;
 use App\Services\AuditLogger;
 use App\Rules\IndianMobileNumber;
 use App\Rules\IndianPincode;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class AuctionController extends Controller
 {
@@ -53,7 +55,7 @@ class AuctionController extends Controller
         $isStaff = $user && $user->hasPermission('auctions.approve');
 
         $q = Auction::query()
-            ->with(['organization', 'category', 'photos', 'lots'])
+            ->with(['organization', 'category', 'subcategory', 'template', 'currentTermsVersion', 'photos', 'lots'])
             ->withCount('interestedBidders');
 
         if (! $isStaff) {
@@ -97,7 +99,9 @@ class AuctionController extends Controller
         // Mobile "Live / Upcoming / Ended" segments.
         match ($request->query('segment')) {
             'live' => $q->where('status', 'live'),
-            'upcoming' => $q->whereIn('status', ['published', 'approved'])->where('schedule_start', '>', now()),
+            'upcoming' => $q->where('status', 'published')
+                ->where('schedule_start', '>', now())
+                ->where(fn ($w) => $w->whereNull('schedule_end')->orWhere('schedule_end', '>', now())),
             'ended' => $q->whereIn('status', ['closed', 'cancelled']),
             default => null,
         };
@@ -118,9 +122,11 @@ class AuctionController extends Controller
     public function show(Request $request, string $code): AuctionResource
     {
         $auction = Auction::where('code', $code)
-            ->with(['organization', 'category', 'photos', 'lots', 'extensions'])
+            ->with(['organization', 'category', 'subcategory', 'template', 'currentTermsVersion', 'documents', 'configSnapshot', 'photos', 'lots', 'extensions'])
             ->withCount('interestedBidders')
             ->firstOrFail();
+
+        $this->assertCanViewAuction($request, $auction);
 
         $user = $request->user();
         $private = $user && ($user->hasPermission('auctions.approve') || $auction->submitted_by === $user->id);
@@ -172,6 +178,7 @@ class AuctionController extends Controller
         }
 
         $attrs = $this->attributes($data);
+        $this->assertScheduleWindowValid($attrs['schedule_start'] ?? null, $attrs['schedule_end'] ?? null, true);
 
         if (! $isStaff && $owner->vendor) {
             $attrs['company'] = $owner->vendor->company_name;
@@ -227,6 +234,11 @@ class AuctionController extends Controller
             abort(422, 'The auction start time cannot be changed after the edit lock begins.');
         }
         $attrs = $this->attributes($data, partial: true);
+        if (array_key_exists('schedule_start', $attrs) || array_key_exists('schedule_end', $attrs)) {
+            $effectiveStart = array_key_exists('schedule_start', $attrs) ? $attrs['schedule_start'] : $auction->schedule_start;
+            $effectiveEnd = array_key_exists('schedule_end', $attrs) ? $attrs['schedule_end'] : $auction->schedule_end;
+            $this->assertScheduleWindowValid($effectiveStart, $effectiveEnd, false);
+        }
 
         if (! $isStaff && $request->user()->vendor) {
             unset($attrs['company']);
@@ -652,9 +664,12 @@ class AuctionController extends Controller
         return new AuctionResource($auction);
     }
 
-    public function readiness(string $code): JsonResponse
+    public function readiness(Request $request, string $code): JsonResponse
     {
-        return response()->json(['success'=>true,'data'=>app(AuctionReadinessService::class)->check(Auction::where('code',$code)->firstOrFail())]);
+        $auction = Auction::where('code', $code)->firstOrFail();
+        $this->assertCanViewAuction($request, $auction);
+
+        return response()->json(['success'=>true,'data'=>app(AuctionReadinessService::class)->check($auction)]);
     }
 
     public function extend(Request $request, string $code): AuctionResource
@@ -977,6 +992,7 @@ class AuctionController extends Controller
         $user = $request->user();
         $isStaff = $user?->hasPermission('auction.live.view') && ! $user->hasRole('buyer', 'seller');
         $auction = Auction::where('code', $code)->with(['lots', 'configSnapshot', 'category'])->firstOrFail();
+        $this->assertCanViewAuction($request, $auction);
         $slot = $auction->slots()->where('status', 'active')->latest('sequence')->first();
         $serverTime = now();
         $allBids = $auction->bids()->get();
@@ -1184,7 +1200,13 @@ class AuctionController extends Controller
             // past; the publish/review workflow controls when it becomes live.
             'schedule_start' => array_filter(['sometimes', 'nullable', 'date', $partial || $request->input('status') === 'draft' ? null : 'after:now']),
             'registration_end' => ['sometimes', 'nullable', 'date', 'before_or_equal:schedule_start'],
-            'schedule_end' => ['sometimes', 'nullable', 'date', 'after:schedule_start'],
+            'schedule_end' => array_filter([
+                $partial ? 'sometimes' : 'required_with:schedule_start',
+                'nullable',
+                'date',
+                'after:schedule_start',
+                $partial ? null : 'after:now',
+            ]),
             'inspection' => ['sometimes', 'nullable', 'string'],
             'inspection_date' => ['sometimes', 'nullable', 'string', 'max:60'],
             'inspection_time' => ['sometimes', 'nullable', 'string', 'max:60'],
@@ -1242,7 +1264,97 @@ class AuctionController extends Controller
             $attrs['status'] = $data['status'];
         }
 
+        foreach (['schedule_start', 'schedule_end', 'registration_end'] as $dateField) {
+            if (array_key_exists($dateField, $attrs)) {
+                $attrs[$dateField] = $attrs[$dateField]
+                    ? Carbon::parse($attrs[$dateField])->utc()
+                    : null;
+            }
+        }
+
         return $attrs;
+    }
+
+    public function notes(Request $request, string $code): JsonResponse
+    {
+        $auction = Auction::where('code', $code)->firstOrFail();
+        $this->assertCanViewAuction($request, $auction);
+
+        return response()->json([
+            'data' => $auction->notes()->limit(50)->get()->map(fn ($n) => [
+                'id' => $n->id,
+                'note' => $n->note,
+                'user_name' => $n->user_name,
+                'role' => $n->role,
+                'created_at' => $n->created_at?->toIso8601String(),
+            ]),
+        ]);
+    }
+
+    public function storeNote(Request $request, string $code): JsonResponse
+    {
+        $data = $request->validate(['note' => ['required', 'string', 'min:2', 'max:2000']]);
+        $auction = Auction::where('code', $code)->firstOrFail();
+        $user = $request->user();
+
+        $note = $auction->notes()->create([
+            'user_id' => $user?->id,
+            'user_name' => $user?->name ?? 'Admin Staff',
+            'role' => $user?->role ?? 'staff',
+            'note' => trim($data['note']),
+        ]);
+
+        AuditLogger::write("Added internal note on {$auction->code}", 'Auction', $auction->code, [
+            'note_id' => $note->id,
+        ]);
+
+        return response()->json([
+            'data' => [
+                'id' => $note->id,
+                'note' => $note->note,
+                'user_name' => $note->user_name,
+                'role' => $note->role,
+                'created_at' => $note->created_at?->toIso8601String(),
+            ],
+        ], 201);
+    }
+
+    private function assertCanViewAuction(Request $request, Auction $auction): void
+    {
+        if (in_array((string) $auction->status, ['published', 'live', 'extended', 'paused', 'closed'], true)) {
+            return;
+        }
+        $user = $request->user();
+        abort_unless(
+            $user && ($user->hasPermission('auctions.approve') || $auction->submitted_by === $user->id),
+            404,
+            'Auction not found.',
+        );
+    }
+
+    private function assertScheduleWindowValid(mixed $start, mixed $end, bool $isCreate): void
+    {
+        if (! $start && ! $end) {
+            return;
+        }
+        $startDt = $start ? ($start instanceof Carbon ? $start : Carbon::parse($start)->utc()) : null;
+        $endDt = $end ? ($end instanceof Carbon ? $end : Carbon::parse($end)->utc()) : null;
+
+        if ($startDt && ! $endDt) {
+            throw ValidationException::withMessages([
+                'schedule_end' => 'Scheduled end time is required when a start time is provided.',
+            ]);
+        }
+        if ($startDt && $endDt && $endDt->lessThanOrEqualTo($startDt)) {
+            throw ValidationException::withMessages([
+                'schedule_end' => 'Scheduled end time must be strictly after the start time.',
+            ]);
+        }
+        if ($isCreate && $endDt && $endDt->lessThanOrEqualTo(now()->utc())) {
+            throw ValidationException::withMessages([
+                'schedule_end' => 'Scheduled end time must be in the future.',
+            ]);
+        }
     }
 
     private function syncLots(Auction $auction, array $lots): void

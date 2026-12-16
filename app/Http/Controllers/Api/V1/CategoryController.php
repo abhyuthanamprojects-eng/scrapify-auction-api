@@ -7,21 +7,26 @@ use App\Models\Category;
 use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 class CategoryController extends Controller
 {
     public function index(): JsonResponse
     {
-        $roots = Category::whereNull('parent_id')
-            ->with('children')
-            ->orderBy('sort_order')
-            ->get();
+        $payload = Cache::remember('categories:index', 600, function (): array {
+            $roots = Category::whereNull('parent_id')
+                ->with('children')
+                ->orderBy('sort_order')
+                ->get();
 
-        return response()->json([
-            'data' => $roots->map(fn (Category $c) => self::mapCategory($c)),
-            'flat' => Category::orderBy('sort_order')->get(['id', 'parent_id', 'name', 'slug']),
-        ]);
+            return [
+                'data' => $roots->map(fn (Category $c) => self::mapCategory($c))->values()->all(),
+                'flat' => Category::orderBy('sort_order')->get(['id', 'parent_id', 'name', 'slug'])->toArray(),
+            ];
+        });
+
+        return response()->json($payload);
     }
 
     public function store(Request $request): JsonResponse
