@@ -38,7 +38,7 @@ class AccessToken extends Model
             return 'revoked';
         }
 
-        return $this->expires_at->isPast() ? 'expired' : 'active';
+        return ($this->expires_at?->isPast() ?? true) ? 'expired' : 'active';
     }
 
     public function isUsable(): bool

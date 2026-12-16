@@ -176,5 +176,64 @@ class ProductionAuditRegressionTest extends TestCase
         $photoMigration->up();
         $this->assertTrue(\Illuminate\Support\Facades\Storage::disk('public')->exists('auction-photos/qa/qa-hms-ferrous-scrap.png'));
         $this->assertTrue(\Illuminate\Support\Facades\Storage::disk('public')->exists('auction-photos/qa/qa-copper-wire-scrap.png'));
+
+        // Null-safety on AccessToken / TokenResource
+        $nullExpiryToken = new \App\Models\AccessToken([
+            'code' => 'T-9999',
+            'token' => 'tkn_NULLSAFE01',
+            'type' => 'view_only',
+            'status' => 'active',
+            'expires_at' => null,
+        ]);
+        $this->assertSame('expired', $nullExpiryToken->effectiveStatus());
+        $resolvedToken = (new \App\Http\Resources\TokenResource($nullExpiryToken))->resolve();
+        $this->assertNull($resolvedToken['auction_code']);
+        $this->assertStringContainsString('/join/tkn_NULLSAFE01', $resolvedToken['share_link']);
+
+        // AuditLog role alias matching (slug -> label)
+        \App\Models\AuditLog::create([
+            'code' => 'AL-9001',
+            'user_id' => $staff->id,
+            'user_name' => $staff->name,
+            'role' => 'Super Admin',
+            'action' => 'ROLE_ALIAS_TEST',
+            'entity_type' => 'Auction',
+            'entity_id' => $auction->code,
+            'ip' => '127.0.0.1',
+            'created_at' => now(),
+        ]);
+        $this->actingAs($staff)
+            ->withToken($staff->createToken('admin', ['admin:panel'])->plainTextToken)
+            ->getJson('/api/v1/audit-logs?role=super_admin')
+            ->assertOk()
+            ->assertJsonPath('data.0.action', 'ROLE_ALIAS_TEST');
+
+        // Admin fulfilments accessible with admin token
+        $this->actingAs($staff)
+            ->withToken($staff->createToken('admin', ['admin:panel'])->plainTextToken)
+            ->getJson('/api/v1/admin/fulfilments')
+            ->assertOk();
+
+        // Incomplete commercial / schedule draft blocked from submit/publish
+        $incompleteDraft = Auction::create([
+            'code' => 'AUC-TEST-INCOMPLETE',
+            'title' => 'Incomplete Commercial Draft',
+            'organization_id' => $auction->organization_id,
+            'company' => $auction->company,
+            'category_id' => $category->id,
+            'lot_type' => 'single',
+            'direction' => 'forward',
+            'status' => 'draft',
+            'submitted_by' => $seller->id,
+            'submitted_by_name' => $seller->name,
+            'reserve_price_inr' => 0,
+            'bid_increment_inr' => 0,
+            'schedule_start' => now()->addDay(),
+            'schedule_end' => null,
+        ]);
+        $this->actingAs($staff)
+            ->withToken($staff->createToken('admin', ['admin:panel'])->plainTextToken)
+            ->postJson("/api/v1/auctions/{$incompleteDraft->code}/submit")
+            ->assertStatus(422);
     }
 }

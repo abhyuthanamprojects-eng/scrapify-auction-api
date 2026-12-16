@@ -24,7 +24,20 @@ class AuditLogController extends Controller
         }
 
         if ($role = $request->query('role')) {
-            $q->where('role', $role);
+            $normalized = strtolower(trim((string) $role));
+            $roleAliases = [
+                'admin' => ['admin', 'Admin'],
+                'super_admin' => ['super_admin', 'Super Admin'],
+                'super admin' => ['super_admin', 'Super Admin'],
+                'operations' => ['operations', 'Operations', 'Operations Manager'],
+                'operations manager' => ['operations', 'Operations', 'Operations Manager'],
+                'compliance' => ['compliance', 'Compliance', 'Compliance Officer'],
+                'compliance officer' => ['compliance', 'Compliance', 'Compliance Officer'],
+                'auditor' => ['auditor', 'Auditor'],
+                'system' => ['system', 'System'],
+            ];
+            $candidates = $roleAliases[$normalized] ?? [$role];
+            $q->whereIn('role', $candidates);
         }
 
         foreach (['action', 'entity_type', 'entity_id'] as $field) {

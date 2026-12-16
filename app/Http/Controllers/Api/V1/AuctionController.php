@@ -362,6 +362,7 @@ class AuctionController extends Controller
         );
 
         abort_unless($auction->category_id, 422, 'Category is required before submission.');
+        $this->assertCompleteCommercialSchedule($auction);
 
         $isStaff = auth()->user()->hasPermission('auctions.approve') || auth()->user()->hasPermission('auctions.create_any');
 
@@ -403,6 +404,7 @@ class AuctionController extends Controller
         $auction = Auction::where('code', $code)->firstOrFail();
 
         abort_unless($auction->status === 'pending_approval', 422, 'This auction is not awaiting approval.');
+        $this->assertCompleteCommercialSchedule($auction);
 
         $currentVersion = max($auction->submission_version, 1);
         $docVersion = $auction->documents()->max('submission_version') ?: $currentVersion;
@@ -548,6 +550,7 @@ class AuctionController extends Controller
         $auction = Auction::where('code', $code)->firstOrFail();
 
         abort_unless($auction->status === 'approved', 422, 'Only an approved auction can be published.');
+        $this->assertCompleteCommercialSchedule($auction);
 
         $config = array_merge([
             'emd_percentage' => \App\Services\GeneralSettings::int('emd_percentage', 10),
@@ -1329,6 +1332,25 @@ class AuctionController extends Controller
             $user && ($user->hasPermission('auctions.approve') || $auction->submitted_by === $user->id),
             404,
             'Auction not found.',
+        );
+    }
+
+    private function assertCompleteCommercialSchedule(Auction $auction): void
+    {
+        abort_unless(
+            $auction->schedule_start && $auction->schedule_end && $auction->schedule_end->greaterThan($auction->schedule_start),
+            422,
+            'Valid scheduled start and end times (with end after start) are required before leaving draft.',
+        );
+        abort_unless(
+            $auction->reserve_na || (float) $auction->reserve_price > 0,
+            422,
+            'A positive reserve price (or reserve N/A flag) is required.',
+        );
+        abort_unless(
+            (float) $auction->bid_increment > 0,
+            422,
+            'A positive bid increment is required.',
         );
     }
 

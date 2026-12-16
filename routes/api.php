@@ -500,7 +500,7 @@ Route::prefix('v1')->group(function () {
                 ->middleware('permission:emd.manage');
 
             Route::get('fulfilments', [FulfilmentController::class, 'index'])
-                ->middleware('permission:orders.manage');
+                ->middleware('permission:orders.view,orders.manage');
 
             Route::get('organisation/users', [AdminUserController::class, 'index'])
                 ->middleware('permission:organizations.view');
