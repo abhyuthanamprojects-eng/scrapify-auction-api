@@ -3,7 +3,7 @@
         'name' => 'laravel/laravel',
         'pretty_version' => 'dev-main',
         'version' => 'dev-main',
-        'reference' => '3889294fb0d64b028cbe5d7ae9a251611011135f',
+        'reference' => 'ef4b1b399bcca021c1d323e57cc24e5d4e5ee1f3',
         'type' => 'project',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -293,9 +293,9 @@
             'dev_requirement' => false,
         ),
         'guzzlehttp/guzzle' => array(
-            'pretty_version' => '7.17.2',
-            'version' => '7.17.2.0',
-            'reference' => 'fb9a458ae0be20eb36c5d16fefdf3ee4e303f080',
+            'pretty_version' => '7.18.0',
+            'version' => '7.18.0.0',
+            'reference' => 'fbb22db4a1b4619163a68dc1a7e9ff24efac63f0',
             'type' => 'library',
             'install_path' => __DIR__ . '/../guzzlehttp/guzzle',
             'aliases' => array(),
@@ -311,9 +311,9 @@
             'dev_requirement' => false,
         ),
         'guzzlehttp/psr7' => array(
-            'pretty_version' => '2.13.6',
-            'version' => '2.13.6.0',
-            'reference' => '2bd3dccf56e99cdacf74b1ad5e06a08a5a7739f2',
+            'pretty_version' => '2.13.7',
+            'version' => '2.13.7.0',
+            'reference' => 'efbd6638fa19e42cefbe89ed4f3467ed473991bb',
             'type' => 'library',
             'install_path' => __DIR__ . '/../guzzlehttp/psr7',
             'aliases' => array(),
@@ -340,217 +340,217 @@
         'illuminate/auth' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/broadcasting' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/bus' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/cache' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/collections' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/concurrency' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/conditionable' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/config' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/console' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/container' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/contracts' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/cookie' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/database' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/encryption' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/events' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/filesystem' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/hashing' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/http' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/json-schema' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/log' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/macroable' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/mail' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/notifications' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/pagination' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/pipeline' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/process' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/queue' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/redis' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/reflection' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/routing' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/session' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/support' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/testing' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/translation' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/validation' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'illuminate/view' => array(
             'dev_requirement' => false,
             'replaced' => array(
-                0 => 'v12.75.0',
+                0 => 'v12.77.0',
             ),
         ),
         'kodova/hamcrest-php' => array(
@@ -578,9 +578,9 @@
             'dev_requirement' => false,
         ),
         'laravel/framework' => array(
-            'pretty_version' => 'v12.75.0',
-            'version' => '12.75.0.0',
-            'reference' => 'd47be8ad1a5204817400ac09b855f618057d38ce',
+            'pretty_version' => 'v12.77.0',
+            'version' => '12.77.0.0',
+            'reference' => '13b943329224ce9908dc72fadf34c1d4f90c07b9',
             'type' => 'library',
             'install_path' => __DIR__ . '/../laravel/framework',
             'aliases' => array(),
@@ -589,7 +589,7 @@
         'laravel/laravel' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => '3889294fb0d64b028cbe5d7ae9a251611011135f',
+            'reference' => 'ef4b1b399bcca021c1d323e57cc24e5d4e5ee1f3',
             'type' => 'project',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
@@ -668,9 +668,9 @@
             'dev_requirement' => false,
         ),
         'lcobucci/jwt' => array(
-            'pretty_version' => '5.7.0',
-            'version' => '5.7.0.0',
-            'reference' => 'd7e47accd18c44268e1dcf01eec19f24d6904862',
+            'pretty_version' => '5.6.2',
+            'version' => '5.6.2.0',
+            'reference' => '5e82acfd2b5944dd9a43c59690fb3dc3563d1c87',
             'type' => 'library',
             'install_path' => __DIR__ . '/../lcobucci/jwt',
             'aliases' => array(),
@@ -1380,9 +1380,9 @@
             'dev_requirement' => true,
         ),
         'symfony/clock' => array(
-            'pretty_version' => 'v8.2.0',
-            'version' => '8.2.0.0',
-            'reference' => '7e6b34563da2870b8041066a12f21e2f69101458',
+            'pretty_version' => 'v7.4.21',
+            'version' => '7.4.21.0',
+            'reference' => '07437f612dca89c1894c1db04491002b1e798f03',
             'type' => 'library',
             'install_path' => __DIR__ . '/../symfony/clock',
             'aliases' => array(),
@@ -1398,9 +1398,9 @@
             'dev_requirement' => false,
         ),
         'symfony/css-selector' => array(
-            'pretty_version' => 'v8.2.0',
-            'version' => '8.2.0.0',
-            'reference' => '9cfd588b8b07cf83e3426b030dbafd2291c132d9',
+            'pretty_version' => 'v7.4.26',
+            'version' => '7.4.26.0',
+            'reference' => 'f96c0c3d1624d7217a837b8b1abf5d830f387c15',
             'type' => 'library',
             'install_path' => __DIR__ . '/../symfony/css-selector',
             'aliases' => array(),
@@ -1425,9 +1425,9 @@
             'dev_requirement' => false,
         ),
         'symfony/event-dispatcher' => array(
-            'pretty_version' => 'v8.2.0',
-            'version' => '8.2.0.0',
-            'reference' => 'b18c4241475a44e262ceee9066eac8927324a64c',
+            'pretty_version' => 'v7.4.17',
+            'version' => '7.4.17.0',
+            'reference' => 'd269974ee93c61d03620ffee358355bfdb471d66',
             'type' => 'library',
             'install_path' => __DIR__ . '/../symfony/event-dispatcher',
             'aliases' => array(),
@@ -1620,18 +1620,18 @@
             'dev_requirement' => false,
         ),
         'symfony/string' => array(
-            'pretty_version' => 'v8.2.0',
-            'version' => '8.2.0.0',
-            'reference' => '24a5a339853a0742edfc8a456d55e3314d489555',
+            'pretty_version' => 'v7.4.26',
+            'version' => '7.4.26.0',
+            'reference' => '49f85cd69891fc6a9ec93d05370648cf508fed52',
             'type' => 'library',
             'install_path' => __DIR__ . '/../symfony/string',
             'aliases' => array(),
             'dev_requirement' => false,
         ),
         'symfony/translation' => array(
-            'pretty_version' => 'v8.1.12',
-            'version' => '8.1.12.0',
-            'reference' => '413000a518ef8c989696b7c9b0f75cb2c29779af',
+            'pretty_version' => 'v7.4.26',
+            'version' => '7.4.26.0',
+            'reference' => '7821033efdd891d3ce73be37185daf3207644ece',
             'type' => 'library',
             'install_path' => __DIR__ . '/../symfony/translation',
             'aliases' => array(),
@@ -1671,9 +1671,9 @@
             'dev_requirement' => false,
         ),
         'symfony/yaml' => array(
-            'pretty_version' => 'v8.1.13',
-            'version' => '8.1.13.0',
-            'reference' => '644371830ee15c591d6ee184738723cc58ca3de6',
+            'pretty_version' => 'v7.4.26',
+            'version' => '7.4.26.0',
+            'reference' => 'aff124a9e6e9d8da659334c89de17bc19a783a7c',
             'type' => 'library',
             'install_path' => __DIR__ . '/../symfony/yaml',
             'aliases' => array(),

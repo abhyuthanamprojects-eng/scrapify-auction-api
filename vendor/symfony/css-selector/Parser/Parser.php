@@ -11,7 +11,6 @@
 
 namespace Symfony\Component\CssSelector\Parser;
 
-use Symfony\Component\CssSelector\Exception\InternalErrorException;
 use Symfony\Component\CssSelector\Exception\SyntaxErrorException;
 use Symfony\Component\CssSelector\Node;
 use Symfony\Component\CssSelector\Parser\Tokenizer\Tokenizer;
@@ -28,12 +27,14 @@ use Symfony\Component\CssSelector\Parser\Tokenizer\Tokenizer;
  */
 class Parser implements ParserInterface
 {
-    private const HAS_NESTING_LIMIT = 16;
     private const NESTING_LIMIT = 16;
 
+    // PHP frees nested nodes recursively, so a selector with too many parts can overflow the C stack
+    private const MAX_PARTS = 512;
+
     private Tokenizer $tokenizer;
-    private int $hasNestingDepth = 0;
     private int $nestingDepth = 0;
+    private int $parts = 0;
 
     public function __construct(?Tokenizer $tokenizer = null)
     {
@@ -103,6 +104,10 @@ class Parser implements ParserInterface
                 break;
             }
 
+            if (!$isArgument) {
+                $this->parts = 0;
+            }
+
             $selectors[] = $this->parserSelectorNode($stream, $isArgument);
 
             if ($stream->getPeek()->isDelimiter([','])) {
@@ -116,9 +121,9 @@ class Parser implements ParserInterface
         return $selectors;
     }
 
-    private function parserSelectorNode(TokenStream $stream, bool $isArgument = false, bool $insideRelativeSelector = false): Node\SelectorNode
+    private function parserSelectorNode(TokenStream $stream, bool $isArgument = false): Node\SelectorNode
     {
-        [$result, $pseudoElement] = $this->parseSimpleSelector($stream, false, $isArgument, $insideRelativeSelector);
+        [$result, $pseudoElement] = $this->parseSimpleSelector($stream, false, $isArgument);
 
         while (true) {
             $stream->skipWhitespace();
@@ -143,7 +148,8 @@ class Parser implements ParserInterface
                 $combinator = ' ';
             }
 
-            [$nextSelector, $pseudoElement] = $this->parseSimpleSelector($stream, false, $isArgument, $insideRelativeSelector);
+            $this->countPart();
+            [$nextSelector, $pseudoElement] = $this->parseSimpleSelector($stream, false, $isArgument);
             $result = new Node\CombinedSelectorNode($result, $combinator, $nextSelector);
         }
 
@@ -151,71 +157,11 @@ class Parser implements ParserInterface
     }
 
     /**
-     * @return list<array{0: string, 1: Node\SelectorNode}>
-     *
-     * @throws SyntaxErrorException
-     * @throws InternalErrorException
-     */
-    private function parseRelativeSelector(TokenStream $stream): array
-    {
-        if ($this->hasNestingDepth >= self::HAS_NESTING_LIMIT) {
-            throw SyntaxErrorException::nestedHas();
-        }
-
-        ++$this->hasNestingDepth;
-
-        try {
-            $arguments = [];
-            while (true) {
-                $stream->skipWhitespace();
-                $peek = $stream->getPeek();
-
-                if ($peek->isDelimiter(['+', '>', '~'])) {
-                    $combinator = $stream->getNext()->getValue();
-                    $stream->skipWhitespace();
-                    $peek = $stream->getPeek();
-                } else {
-                    $combinator = ' ';
-                }
-
-                if ($peek->isString() || $peek->isNumber()) {
-                    throw SyntaxErrorException::unexpectedToken('an argument', $stream->getNext());
-                }
-
-                $selector = $this->parserSelectorNode($stream, true, true);
-
-                if (null !== $pseudoElement = $selector->getPseudoElement()) {
-                    throw SyntaxErrorException::pseudoElementFound($pseudoElement, 'inside :has()');
-                }
-
-                $arguments[] = [$combinator, $selector];
-
-                if ($stream->getPeek()->isDelimiter([','])) {
-                    $stream->getNext();
-                    continue;
-                }
-
-                break;
-            }
-
-            $next = $stream->getNext();
-            if (!$next->isDelimiter([')'])) {
-                throw SyntaxErrorException::unexpectedToken('")"', $next);
-            }
-
-            return $arguments;
-        } finally {
-            --$this->hasNestingDepth;
-        }
-    }
-
-    /**
      * Parses next simple node (hash, class, pseudo, negation).
      *
      * @throws SyntaxErrorException
-     * @throws InternalErrorException
      */
-    private function parseSimpleSelector(TokenStream $stream, bool $insideNegation = false, bool $isArgument = false, bool $insideRelativeSelector = false): array
+    private function parseSimpleSelector(TokenStream $stream, bool $insideNegation = false, bool $isArgument = false): array
     {
         $stream->skipWhitespace();
 
@@ -236,6 +182,8 @@ class Parser implements ParserInterface
             if (null !== $pseudoElement) {
                 throw SyntaxErrorException::pseudoElementFound($pseudoElement, 'not at the end of a selector');
             }
+
+            $this->countPart();
 
             if ($peek->isHash()) {
                 $result = new Node\HashNode($result, $stream->getNext()->getValue());
@@ -266,18 +214,14 @@ class Parser implements ParserInterface
 
                 if (!$stream->getPeek()->isDelimiter(['('])) {
                     $result = new Node\PseudoNode($result, $identifier);
-                    if ('Pseudo[Element[*]:scope]' === $result->__toString()) {
+                    if ($result->getSelector() instanceof Node\ElementNode && 'Pseudo[Element[*]:scope]' === $result->__toString()) {
                         $used = \count($stream->getUsed());
-                        $prevSeparators = [','];
-                        if ($insideRelativeSelector) {
-                            $prevSeparators = [',', '(', '>', '+', '~'];
-                        }
                         if (!(2 === $used
                            || 3 === $used && $stream->getUsed()[0]->isWhiteSpace()
-                           || $used >= 3 && $stream->getUsed()[$used - 3]->isDelimiter($prevSeparators)
+                           || $used >= 3 && $stream->getUsed()[$used - 3]->isDelimiter([','])
                            || $used >= 4
                                 && $stream->getUsed()[$used - 3]->isWhiteSpace()
-                                && $stream->getUsed()[$used - 4]->isDelimiter($prevSeparators)
+                                && $stream->getUsed()[$used - 4]->isDelimiter([','])
                         )) {
                             throw SyntaxErrorException::notAtTheStartOfASelector('scope');
                         }
@@ -297,7 +241,7 @@ class Parser implements ParserInterface
                     $next = $stream->getNext();
 
                     if (null !== $argumentPseudoElement) {
-                        throw SyntaxErrorException::pseudoElementFound($argumentPseudoElement, 'inside :not()');
+                        throw SyntaxErrorException::pseudoElementFound($argumentPseudoElement, 'inside ::not()');
                     }
 
                     if (!$next->isDelimiter([')'])) {
@@ -323,8 +267,6 @@ class Parser implements ParserInterface
                     }
 
                     $result = new Node\SpecificityAdjustmentNode($result, $selectors);
-                } elseif ('has' === strtolower($identifier)) {
-                    $result = new Node\RelationNode($result, $this->parseRelativeSelector($stream));
                 } else {
                     $arguments = [];
                     $next = null;
@@ -378,10 +320,13 @@ class Parser implements ParserInterface
         ++$this->nestingDepth;
 
         try {
-            return $this->parseSelectorList($stream, true);
+            $selectors = $this->parseSelectorList($stream, true);
         } finally {
             --$this->nestingDepth;
         }
+
+        // pseudo-elements are invalid in :is() and :where(), whose forgiving selector list ignores them
+        return array_values(array_filter($selectors, static fn (Node\SelectorNode $selector) => null === $selector->getPseudoElement()));
     }
 
     private function parseElementNode(TokenStream $stream): Node\ElementNode
@@ -389,6 +334,8 @@ class Parser implements ParserInterface
         $peek = $stream->getPeek();
 
         if ($peek->isIdentifier() || $peek->isDelimiter(['*'])) {
+            $this->countPart();
+
             if ($peek->isIdentifier()) {
                 $namespace = $stream->getNext()->getValue();
             } else {
@@ -473,5 +420,12 @@ class Parser implements ParserInterface
         }
 
         return new Node\AttributeNode($selector, $namespace, $attribute, $operator, $value->getValue());
+    }
+
+    private function countPart(): void
+    {
+        if (++$this->parts > self::MAX_PARTS) {
+            throw new SyntaxErrorException(\sprintf('CSS selectors cannot have more than %d simple selectors and combinators.', self::MAX_PARTS));
+        }
     }
 }
