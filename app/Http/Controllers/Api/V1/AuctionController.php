@@ -178,6 +178,7 @@ class AuctionController extends Controller
         }
 
         $attrs = $this->attributes($data);
+        $attrs['company'] = trim((string) ($attrs['company'] ?? '')) ?: ($owner->vendor?->company_name ?? $owner->name);
         $this->assertScheduleWindowValid($attrs['schedule_start'] ?? null, $attrs['schedule_end'] ?? null, true);
 
         if (! $isStaff && $owner->vendor) {
@@ -230,6 +231,9 @@ class AuctionController extends Controller
         );
 
         $data = $this->validated($request, partial: true);
+        if (isset($data['status']) && $data['status'] !== $auction->status) {
+            throw ValidationException::withMessages(['status' => 'Use the audited auction workflow action to change status.']);
+        }
         if (! $isStaff && array_key_exists('schedule_start', $data) && $auction->schedule_start && now()->greaterThanOrEqualTo($auction->schedule_start->copy()->subHours(GeneralSettings::int('auction_edit_lock_hours', 3)))) {
             abort(422, 'The auction start time cannot be changed after the edit lock begins.');
         }
@@ -761,52 +765,7 @@ class AuctionController extends Controller
                 'This auction is already closed.',
             );
 
-            $winning = $auction->bids()
-                ->orderBy('amount', $auction->isReverse() ? 'asc' : 'desc')
-                ->orderBy('created_at')
-                ->orderBy('id')
-                ->first();
-
-            $isReserveMet = true;
-            if (! $auction->isReverse() && $auction->reserve_price && ! $auction->reserve_na && $winning) {
-                $isReserveMet = (float) $winning->amount >= (float) $auction->reserve_price;
-            }
-
-            $activeSlot = $auction->slots()->where('status', 'active')->lockForUpdate()->first();
-            if ($activeSlot) {
-                $activeSlot->update(['status' => 'closed', 'closed_at' => now(), 'close_reason' => 'AUCTION_CLOSED']);
-            }
-
-            $auction->update([
-                'status' => 'closed',
-                'closed_at' => now(),
-                'final_price' => $winning?->amount ?? $auction->current_highest,
-                'winner_vendor_id' => $isReserveMet ? $winning?->vendor_id : null,
-                'winner_name' => $isReserveMet ? $winning?->vendor_name : null,
-                'review_comment' => $isReserveMet ? $data['reason'] : 'Reserve price not met',
-            ]);
-
-            foreach ($auction->lots as $lot) {
-                $lotWinner = $lot->bids()
-                    ->orderBy('amount', $auction->isReverse() ? 'asc' : 'desc')
-                    ->orderBy('created_at')
-                    ->orderBy('id')
-                    ->first();
-
-                $lot->update([
-                    'status' => 'closed',
-                    'final_price' => $lotWinner?->amount,
-                    'winner_vendor_id' => $lotWinner?->vendor_id,
-                ]);
-            }
-
-            if (! $auction->actual_started_at) {
-                $this->emd->releaseLosers($auction);
-            } else {
-                app(AuctionResultService::class)->finalize($auction, 'ADMIN_CLOSE');
-            }
-
-            return $auction->fresh(['lots']);
+            return app(\App\Services\AuctionClosureService::class)->close($auction, $data['reason'], 'ADMIN_CLOSE');
         });
 
         AuditLogger::write('AUCTION_CLOSED', 'auction', (string) $auction->id, [
@@ -1263,9 +1222,8 @@ class AuctionController extends Controller
             $attrs['organization_id'] = \App\Models\Organization::where('code', $data['organization_code'])->value('id');
         }
 
-        if ($partial && array_key_exists('status', $data)) {
-            $attrs['status'] = $data['status'];
-        }
+        // Workflow transitions must use submit/review/publish actions, which
+        // validate readiness and record the submission version and audit.
 
         foreach (['schedule_start', 'schedule_end', 'registration_end'] as $dateField) {
             if (array_key_exists($dateField, $attrs)) {

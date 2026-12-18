@@ -192,10 +192,10 @@ class OtpService
         return $valid;
     }
 
-    public function resend(string $identifier, string $purpose): array
+    public function resend(string $identifier, string $purpose, bool $applyLimits = true): array
     {
         $identifier = $this->normalizeIdentifier($identifier);
-        $this->enforceLimits($identifier, true);
+        if ($applyLimits) $this->enforceLimits($identifier, true);
         if ($this->channel($identifier) === 'sms' && ! $this->isTestIdentifier($identifier)) {
             if (! GeneralSettings::bool('msg91_enabled', true)) {
                 return ['success' => false, 'code' => 'OTP_PROVIDER_DISABLED', 'message' => 'SMS OTP verification is temporarily unavailable.'];
@@ -237,7 +237,7 @@ class OtpService
             ->exists();
     }
 
-    private function enforceLimits(string $identifier, bool $resend): void
+    public function enforceLimits(string $identifier, bool $resend): void
     {
         $cooldown = max(1, GeneralSettings::int('otp_resend_cooldown_seconds', 30));
         $perHour = max(1, GeneralSettings::int('otp_rate_limit_per_hour', 10));

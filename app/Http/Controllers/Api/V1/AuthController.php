@@ -396,10 +396,7 @@ class AuthController extends Controller
 
         $identifier = $this->normalizeOtpIdentifier($data['identifier']);
         if ($data['purpose'] === 'login') {
-            $user = User::where('email', $identifier)->orWhere('phone', $identifier)->first();
-            if (! $user || ! $user->isPublicUser() || $user->status !== 'active') {
-                return $this->genericOtpResponse();
-            }
+            return $this->requestLoginOtp($identifier, false);
         }
         $result = $this->otpService->request($identifier, $data['purpose']);
         if (! $result['success']) {
@@ -425,10 +422,7 @@ class AuthController extends Controller
 
         $identifier = $this->normalizeOtpIdentifier($data['identifier']);
         if ($data['purpose'] === 'login') {
-            $user = User::where('email', $identifier)->orWhere('phone', $identifier)->first();
-            if (! $user || ! $user->isPublicUser() || $user->status !== 'active') {
-                return $this->genericOtpResponse();
-            }
+            return $this->requestLoginOtp($identifier, true);
         }
         $result = $this->otpService->resend($identifier, $data['purpose']);
         if (! $result['success']) {
@@ -527,12 +521,34 @@ class AuthController extends Controller
         ]);
     }
 
-    private function genericOtpResponse(): JsonResponse
+    private function requestLoginOtp(string $identifier, bool $resend): JsonResponse
+    {
+        // Apply the same limits before account lookup, including unknown and
+        // internal identifiers. Delivery and provider errors remain private.
+        $this->otpService->enforceLimits($identifier, $resend);
+        $response = $this->genericOtpResponse($identifier);
+        app()->terminating(function () use ($identifier, $resend): void {
+            $user = User::where('email', $identifier)->orWhere('phone', $identifier)->first();
+            if (! $user || ! $user->isPublicUser() || $user->status !== 'active') return;
+            try {
+                $resend ? $this->otpService->resend($identifier, 'login', false)
+                    : $this->otpService->request($identifier, 'login', false);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        });
+        return $response;
+    }
+
+    private function genericOtpResponse(string $identifier): JsonResponse
     {
         return response()->json([
             'message' => 'If an eligible account exists, an OTP will be sent.',
-            'otp_length' => 4,
-            'resend_after' => 60,
+            'channel' => $this->otpService->channel($identifier),
+            'destination' => $this->maskDestination($identifier),
+            'otp_length' => $this->otpService->otpLength($identifier),
+            'expires_at' => now()->addMinutes(max(1, \App\Services\GeneralSettings::int('otp_expiry_minutes', 5)))->toIso8601String(),
+            'resend_after' => max(1, \App\Services\GeneralSettings::int('otp_resend_cooldown_seconds', 30)),
         ]);
     }
 

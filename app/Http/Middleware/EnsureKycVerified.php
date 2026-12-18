@@ -23,7 +23,7 @@ class EnsureKycVerified
         }
 
         // Super Admin, Admin, and internal staff roles bypass vendor KYC checks
-        if (in_array($user->role, ['super_admin', 'admin', 'operations', 'compliance', 'finance_manager', 'auditor'], true)) {
+        if ($user->isAdmin()) {
             return $next($request);
         }
 

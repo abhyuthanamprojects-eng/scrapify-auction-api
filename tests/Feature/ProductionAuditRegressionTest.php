@@ -49,6 +49,7 @@ class ProductionAuditRegressionTest extends TestCase
             'code' => 'V-TEST-SEL',
             'user_id' => $user->id,
             'company_name' => 'Test Seller Materials Ltd',
+            'contact_name' => $user->name,
             'location' => 'Pune',
             'email' => $user->email,
             'phone' => $user->phone,
@@ -200,7 +201,7 @@ class ProductionAuditRegressionTest extends TestCase
             'entity_type' => 'Auction',
             'entity_id' => $auction->code,
             'ip' => '127.0.0.1',
-            'created_at' => now(),
+            'created_at' => now()->addSecond(),
         ]);
         $this->actingAs($staff)
             ->withToken($staff->createToken('admin', ['admin:panel'])->plainTextToken)
@@ -226,8 +227,8 @@ class ProductionAuditRegressionTest extends TestCase
             'status' => 'draft',
             'submitted_by' => $seller->id,
             'submitted_by_name' => $seller->name,
-            'reserve_price_inr' => 0,
-            'bid_increment_inr' => 0,
+            'reserve_price' => 0,
+            'bid_increment' => 0,
             'schedule_start' => now()->addDay(),
             'schedule_end' => null,
         ]);

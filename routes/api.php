@@ -437,6 +437,7 @@ Route::prefix('v1')->group(function () {
 
         /* disputes and arbitration */
         Route::get('disputes', [DisputeController::class, 'index']);
+        Route::get('disputes/assignees', [DisputeController::class, 'assignees'])->middleware('permission:claims.assign');
         Route::get('disputes/{code}', [DisputeController::class, 'show']);
         Route::post('disputes', [DisputeController::class, 'store']);
         Route::post('disputes/{code}/messages', [DisputeController::class, 'addTimelineMessage']);

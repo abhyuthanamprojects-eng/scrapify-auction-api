@@ -53,10 +53,10 @@ final class AuctionScheduleService
                 $start = $locked->schedule_start->copy();
                 $duration = (int) $locked->frozenConfig('initial_slot_minutes', GeneralSettings::int('initial_slot_minutes', 30));
                 $hardEnd = $start->copy()->addMinutes((int) $locked->frozenConfig('maximum_auction_duration_minutes', GeneralSettings::int('maximum_auction_duration_minutes', 120)));
-                $slotEnd = $locked->schedule_end ? min($hardEnd->getTimestamp(), $locked->schedule_end->getTimestamp()) : $hardEnd->getTimestamp();
+                $slotEnd = min($start->copy()->addMinutes($duration)->getTimestamp(), $hardEnd->getTimestamp(), $locked->schedule_end?->getTimestamp() ?? PHP_INT_MAX);
                 $slotEnd = $start->copy()->setTimestamp($slotEnd);
 
-                if ($slotEnd->lessThanOrEqualTo($now)) {
+                if ($hardEnd->lessThanOrEqualTo($now)) {
                     return $this->closeExpired($locked, $now);
                 }
 
@@ -66,8 +66,10 @@ final class AuctionScheduleService
                         'type' => 'initial',
                         'starts_at' => $start,
                         'ends_at' => $slotEnd,
-                        'cutoff_at' => $slotEnd->copy()->subMilliseconds(GeneralSettings::int('bid_cutoff_ms', 500)),
-                        'status' => 'active',
+                        'cutoff_at' => $slotEnd->copy()->subMilliseconds((int) $locked->frozenConfig('bid_cutoff_ms', 500)),
+                        'status' => $slotEnd->lessThanOrEqualTo($now) ? 'closed' : 'active',
+                        'closed_at' => $slotEnd->lessThanOrEqualTo($now) ? $slotEnd : null,
+                        'close_reason' => $slotEnd->lessThanOrEqualTo($now) ? 'TIME_ELAPSED' : null,
                     ],
                 );
                 $locked->update(['status' => 'live', 'actual_started_at' => $start]);
@@ -129,24 +131,7 @@ final class AuctionScheduleService
 
     private function closeExpired(Auction $auction, CarbonInterface $now): Auction
     {
-        $auction->slots()->where('status', 'active')->update([
-            'status' => 'closed',
-            'closed_at' => $now,
-            'close_reason' => 'TIME_ELAPSED',
-        ]);
-        $auction->update([
-            'status' => 'closed',
-            'closed_at' => $auction->closed_at ?? $now,
-            'review_comment' => $auction->review_comment ?: 'Auction closed automatically when its scheduled end elapsed.',
-        ]);
-
-        $fresh = $auction->fresh(['slots']);
-        if ($fresh->actual_started_at) {
-            $this->results->finalize($fresh, 'SCHEDULE_EXPIRED');
-        } else {
-            $this->emd->releaseLosers($fresh);
-        }
-
-        return $fresh->fresh(['slots']);
+        return app(AuctionClosureService::class)->close($auction,
+            'Auction closed automatically when its scheduled end elapsed.', 'SCHEDULE_EXPIRED', $now);
     }
 }
