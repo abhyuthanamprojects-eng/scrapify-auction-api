@@ -179,7 +179,14 @@ class AdminUserController extends Controller
                 : null;
         }
 
+        $oldOrganizationId = $user->organization_id;
         $user->update($attrs);
+        if (array_key_exists('organization_id', $attrs) && $oldOrganizationId !== $user->organization_id) {
+            AuditLogger::write('Changed user organisation', 'User', $user->uuid, [
+                'old_organization_id' => $oldOrganizationId,
+                'new_organization_id' => $user->organization_id,
+            ], $request->user());
+        }
 
         return new UserResource($user->fresh(['organization', 'vendor']));
     }

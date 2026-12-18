@@ -121,7 +121,14 @@ class AuctionController extends Controller
     {
         abort_unless($request->user()?->hasRole('seller'), 403, 'Only sellers can view their auction workspace.');
 
-        return $this->index($request->merge(['mine' => true]));
+        $user = $request->user()->load('organization');
+
+        return $this->index($request->merge(['mine' => true]))->additional([
+            'seller_scope' => [
+                'organization_linked' => $user->organization_id !== null,
+                'organization_name' => $user->organization?->company_name,
+            ],
+        ]);
     }
 
     public function show(Request $request, string $code): AuctionResource

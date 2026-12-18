@@ -24,7 +24,7 @@ class SellerWorkspaceScopeTest extends TestCase
             Auction::create(['code' => $code, 'title' => $code, 'company' => 'Company', 'status' => 'draft', 'organization_id' => $orgId, 'submitted_by' => $owner]);
         }
 
-        $this->actingAs($seller)->getJson('/api/v1/my-auctions')->assertOk()
+        $this->actingAs($seller->fresh())->getJson('/api/v1/my-auctions')->assertOk()
             ->assertJsonCount(2, 'data')->assertJsonFragment(['code' => 'OWN'])
             ->assertJsonFragment(['code' => 'ORG'])->assertJsonMissing(['code' => 'OTHER']);
         $this->getJson('/api/v1/auctions/ORG')->assertOk();
@@ -58,5 +58,17 @@ class SellerWorkspaceScopeTest extends TestCase
         $this->actingAs($seller)->getJson('/api/v1/orders')->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', 'ORDER-0')->assertJsonPath('data.0.gate_passes.0.pass_number', 'PASS-0')
             ->assertJsonPath('data.0.weighbridge.status', 'matched')->assertJsonMissing(['pass_number' => 'PASS-1']);
+    }
+
+    public function test_admin_can_link_a_seller_to_an_organisation_and_events_become_visible(): void
+    {
+        $org = Organization::create(['company_name' => 'Seller company', 'location' => 'Pune']);
+        $seller = User::factory()->create(['role' => 'seller', 'status' => 'active']);
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'active']);
+        Auction::create(['code' => 'LINKED', 'title' => 'Event', 'company' => 'Company', 'status' => 'draft', 'organization_id' => $org->id]);
+        $this->actingAs($admin)->patchJson('/api/v1/admin/organisation/users/'.$seller->id, ['organization_code' => $org->code])->assertOk();
+        $this->actingAs($seller->fresh())->getJson('/api/v1/my-auctions')->assertOk()
+            ->assertJsonPath('seller_scope.organization_linked', true)
+            ->assertJsonFragment(['code' => 'LINKED']);
     }
 }
