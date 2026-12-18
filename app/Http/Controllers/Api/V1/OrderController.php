@@ -26,9 +26,19 @@ class OrderController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $q = Order::query()->with(['auction', 'lot', 'vendor', 'pickup', 'weighbridge', 'documents', 'latestTransfer']);
+        $q = Order::query()->with(['auction', 'lot', 'vendor', 'pickup', 'weighbridge', 'documents', 'latestTransfer', 'gatePasses']);
 
-        if (! $request->user()->hasPermission('orders.manage')) {
+        if ($request->user()->hasRole('seller')) {
+            $user = $request->user();
+            $q->whereHas('auction', function ($auction) use ($user) {
+                $auction->where(function ($owned) use ($user) {
+                    $owned->where('submitted_by', $user->id);
+                    if ($user->organization_id !== null) {
+                        $owned->orWhere('organization_id', $user->organization_id);
+                    }
+                });
+            });
+        } elseif (! $request->user()->hasPermission('orders.manage')) {
             $q->where('user_id', $request->user()->id);
         }
 
@@ -222,7 +232,11 @@ class OrderController extends Controller
                 'declared_kg' => (float) $order->weighbridge->declared_kg,
                 'actual_kg' => (float) $order->weighbridge->actual_kg,
                 'adjustment_inr' => (float) $order->weighbridge->adjustment_amount,
+                'status' => $order->weighbridge->declared_kg === $order->weighbridge->actual_kg ? 'matched' : 'difference',
             ] : null,
+            'gate_passes' => $order->relationLoaded('gatePasses')
+                ? $order->gatePasses->map(fn ($pass) => ['pass_number' => $pass->pass_number, 'status' => $pass->status])
+                : [],
             'documents' => $order->documents->map(fn ($d) => [
                 'type' => $d->type,
                 'file_name' => $d->file_name,

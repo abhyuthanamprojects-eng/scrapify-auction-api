@@ -60,7 +60,12 @@ class AuctionController extends Controller
 
         if (! $isStaff) {
             if ($user && $user->hasRole('seller') && $request->boolean('mine')) {
-                $q->where('submitted_by', $user->id);
+                $q->where(function ($owned) use ($user) {
+                    $owned->where('submitted_by', $user->id);
+                    if ($user->organization_id !== null) {
+                        $owned->orWhere('organization_id', $user->organization_id);
+                    }
+                });
             } else {
                 $q->public();
             }
@@ -178,6 +183,15 @@ class AuctionController extends Controller
         }
 
         $attrs = $this->attributes($data);
+        if (! $isStaff) {
+            abort_if(! empty($data['organization_code']) && ! $user->organization_id, 403, 'You cannot select another organisation.');
+            if (! empty($data['organization_code'])) {
+                abort_unless(\App\Models\Organization::whereKey($user->organization_id)->where('code', $data['organization_code'])->exists(), 403, 'You cannot select another organisation.');
+            }
+        }
+        if (! $isStaff || ! empty($data['client_code'])) {
+            $attrs['organization_id'] = $owner->organization_id;
+        }
         $attrs['company'] = trim((string) ($attrs['company'] ?? '')) ?: ($owner->vendor?->company_name ?? $owner->name);
         $this->assertScheduleWindowValid($attrs['schedule_start'] ?? null, $attrs['schedule_end'] ?? null, true);
 
@@ -238,6 +252,9 @@ class AuctionController extends Controller
             abort(422, 'The auction start time cannot be changed after the edit lock begins.');
         }
         $attrs = $this->attributes($data, partial: true);
+        if (! $isStaff) {
+            unset($attrs['organization_id']);
+        }
         if (array_key_exists('schedule_start', $attrs) || array_key_exists('schedule_end', $attrs)) {
             $effectiveStart = array_key_exists('schedule_start', $attrs) ? $attrs['schedule_start'] : $auction->schedule_start;
             $effectiveEnd = array_key_exists('schedule_end', $attrs) ? $attrs['schedule_end'] : $auction->schedule_end;
@@ -1287,7 +1304,8 @@ class AuctionController extends Controller
         }
         $user = $request->user();
         abort_unless(
-            $user && ($user->hasPermission('auctions.approve') || $auction->submitted_by === $user->id),
+            $user && ($user->hasPermission('auctions.approve') || $auction->submitted_by === $user->id
+                || ($user->hasRole('seller') && $user->organization_id !== null && $auction->organization_id === $user->organization_id)),
             404,
             'Auction not found.',
         );

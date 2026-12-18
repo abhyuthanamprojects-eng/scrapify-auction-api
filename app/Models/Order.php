@@ -65,6 +65,11 @@ class Order extends Model
         return $this->hasMany(OrderDocument::class);
     }
 
+    public function gatePasses(): HasMany
+    {
+        return $this->hasMany(GatePass::class);
+    }
+
     public function payments(): MorphMany
     {
         return $this->morphMany(Payment::class, 'payable');
