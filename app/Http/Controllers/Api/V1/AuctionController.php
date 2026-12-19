@@ -645,8 +645,16 @@ class AuctionController extends Controller
             'config_snapshot_id' => $snapshot->id,
         ]);
 
-        $this->notifications->auctionPublished($auction);
-        broadcast(new AuctionStateChanged($auction, 'published'));
+        $readiness = app(AuctionReadinessService::class)->check($auction->fresh());
+        if (! $readiness['ready']) {
+            $auction->update([
+                'status' => 'pending_readiness',
+                'review_comment' => 'Pending readiness: '.implode(' ', $readiness['reasons']),
+            ]);
+        }
+
+        if ($auction->status === 'published') $this->notifications->auctionPublished($auction);
+        broadcast(new AuctionStateChanged($auction, $auction->status));
 
         return new AuctionResource($auction);
     }
@@ -663,7 +671,7 @@ class AuctionController extends Controller
         }
 
         abort_unless(
-            in_array($auction->status, ['published', 'approved'], true),
+            in_array($auction->status, ['published', 'approved', 'pending_readiness'], true),
             422,
             'Only a published auction can go live.',
         );

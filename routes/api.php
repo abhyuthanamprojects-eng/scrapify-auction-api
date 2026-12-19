@@ -222,7 +222,7 @@ Route::prefix('v1')->group(function () {
 
         /* auctions — creation and the approval workflow */
         Route::post('auctions', [AuctionController::class, 'store'])
-            ->middleware(['permission:auctions.create', 'kyc.verified']);
+            ->middleware('permission:auctions.create');
         Route::patch('auctions/{code}', [AuctionController::class, 'update'])
             ->middleware('permission:auctions.update');
         Route::get('auctions/{code}/notes', [AuctionController::class, 'notes'])
@@ -273,9 +273,9 @@ Route::prefix('v1')->group(function () {
 
         /* auction templates — seller upload/import */
         Route::post('auctions/{code}/template-upload', [AuctionTemplateController::class, 'uploadTemplate'])
-            ->middleware(['permission:auctions.create', 'kyc.verified']);
+            ->middleware('permission:auctions.create');
         Route::post('auctions/{code}/template-upload/{uploadId}/confirm', [AuctionTemplateController::class, 'confirmImport'])
-            ->middleware(['permission:auctions.create', 'kyc.verified']);
+            ->middleware('permission:auctions.create');
         Route::get('auctions/{code}/template-upload/{uploadId}', [AuctionTemplateController::class, 'uploadValidationResult']);
         Route::get('auctions/{code}/template-review', [AuctionTemplateController::class, 'adminTemplateReview'])
             ->middleware('permission:auctions.approve');
@@ -286,7 +286,7 @@ Route::prefix('v1')->group(function () {
 
         /* auction documents — seller upload, admin review */
         Route::post('auctions/{code}/documents', [AuctionDocumentController::class, 'upload'])
-            ->middleware(['permission:auctions.create', 'kyc.verified']);
+            ->middleware('permission:auctions.create');
         Route::get('auctions/{code}/documents', [AuctionDocumentController::class, 'index']);
         Route::get('auctions/{code}/documents/{id}/download', [AuctionDocumentController::class, 'download']);
         Route::put('admin/auctions/{code}/documents/{id}/review', [AuctionDocumentController::class, 'review'])

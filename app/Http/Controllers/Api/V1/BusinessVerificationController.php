@@ -98,6 +98,7 @@ class BusinessVerificationController extends Controller
     {
         $verification = BusinessVerification::where('user_id', $request->user()->id)->firstOrFail();
         $verification->update(['overall_kyb_status' => 'REVERIFICATION_REQUIRED', 'review_reason' => 'User requested reverification']);
+        app(BusinessVerificationService::class)->syncVendor($verification->fresh());
         \App\Services\AuditLogger::write('KYB_REVERIFICATION_REQUESTED', 'business_verification', (string) $verification->id);
         return response()->json(['success' => true, 'data' => app(BusinessVerificationService::class)->present($verification->fresh())]);
     }
@@ -105,6 +106,14 @@ class BusinessVerificationController extends Controller
     public function adminIndex(Request $request): JsonResponse
     {
         $query = BusinessVerification::with(['user:id,name,email,role', 'vendor:id,company_name'])->latest();
+        if ($request->boolean('pending')) {
+            $query->where(function ($q) {
+                $q->whereIn('overall_kyb_status', ['GSTIN_PENDING', 'BANK_PENDING', 'REVIEW_REQUIRED', 'REVERIFICATION_REQUIRED'])
+                    ->orWhere(function ($q) {
+                        $q->where('gstin_status', 'GSTIN_PENDING')->whereNotIn('overall_kyb_status', ['VERIFIED', 'REJECTED', 'STAGING_APPROVED']);
+                    });
+            });
+        }
         foreach (['role_type', 'gstin_status', 'bank_verification_status', 'overall_kyb_status'] as $field) if ($value = $request->query($field)) $query->where($field, $value);
         if ($search = $request->query('search')) $query->where(fn ($q) => $q->where('gstin', 'like', "%{$search}%")->orWhere('bank_account_masked', 'like', "%{$search}%"));
         return response()->json(['success' => true, 'data' => $query->paginate((int) $request->query('per_page', 50))->through(fn ($row) => $this->adminData($row))]);
@@ -118,13 +127,13 @@ class BusinessVerificationController extends Controller
 
     public function approve(Request $request, int $id, BusinessVerificationService $service): JsonResponse
     {
-        $data = $request->validate(['reason' => ['required', 'string', 'max:2000']]);
-        return response()->json(['success' => true, 'data' => $service->present($service->approve(BusinessVerification::with('vendor')->findOrFail($id), $request->user(), $data['reason']))]);
+        $data = $request->validate(['reason' => ['required', 'string', 'min:8', 'max:2000'], 'staging_manual' => ['sometimes', 'boolean']]);
+        return response()->json(['success' => true, 'data' => $service->present($service->approve(BusinessVerification::with('vendor')->findOrFail($id), $request->user(), $data['reason'], (bool) ($data['staging_manual'] ?? false)))]);
     }
 
     public function reject(Request $request, int $id, BusinessVerificationService $service): JsonResponse
     {
-        $data = $request->validate(['reason' => ['required', 'string', 'max:2000']]);
+        $data = $request->validate(['reason' => ['required', 'string', 'min:8', 'max:2000']]);
         return response()->json(['success' => true, 'data' => $service->present($service->reject(BusinessVerification::with('vendor')->findOrFail($id), $request->user(), $data['reason']))]);
     }
 
@@ -132,8 +141,10 @@ class BusinessVerificationController extends Controller
     {
         $verification = BusinessVerification::findOrFail($id);
         $data = $request->validate(['reason' => ['required', 'string', 'max:2000']]);
+        $previous = $verification->overall_kyb_status;
         $verification->update(['overall_kyb_status' => 'REVERIFICATION_REQUIRED', 'review_reason' => $data['reason']]);
-        \App\Services\AuditLogger::write('KYB_REVERIFICATION_REQUIRED', 'business_verification', (string) $id, ['reason' => $data['reason']]);
+        app(BusinessVerificationService::class)->syncVendor($verification->fresh());
+        \App\Services\AuditLogger::writeFor($request->user(), 'KYB_REVERIFICATION_REQUIRED', 'business_verification', (string) $id, ['reason' => $data['reason'], 'previous_status' => $previous, 'new_status' => 'REVERIFICATION_REQUIRED']);
         app(\App\Services\NotificationService::class)->push($verification->user, 'KYB_REVERIFICATION_REQUIRED', 'Business reverification required', $data['reason'], ['verification_id' => $id], "kyb:{$id}:reverification");
         return response()->json(['success' => true, 'data' => app(BusinessVerificationService::class)->present($verification->fresh())]);
     }

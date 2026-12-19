@@ -43,11 +43,12 @@ final class AuctionEligibilityService
         if (! $vendor->canBid()) $reasons[] = $vendor->status === 'suspended' ? 'ACCOUNT_SUSPENDED' : 'KYC_REQUIRED';
         $kyb = $user ? BusinessVerification::where('user_id', $user->id)->first() : null;
         $kybRequired = GeneralSettings::bool('participant_kyb_required', true);
+        if ($kybRequired && ! $kyb) $reasons[] = 'KYB_REQUIRED';
         if ($kybRequired && $kyb) {
             if ($kyb->overall_kyb_status === 'REVIEW_REQUIRED') $reasons[] = 'KYB_REVIEW_REQUIRED';
             elseif ($kyb->overall_kyb_status === 'REJECTED') $reasons[] = 'KYB_REJECTED';
             elseif ($kyb->overall_kyb_status === 'EXPIRED' || ($kyb->expires_at && $kyb->expires_at->isPast())) $reasons[] = 'KYB_EXPIRED';
-            elseif ($kyb->overall_kyb_status !== 'VERIFIED') $reasons[] = 'KYB_REQUIRED';
+            elseif (! KybAccess::verified($kyb)) $reasons[] = 'KYB_REQUIRED';
         }
         $version = $auction->current_terms_version_id;
         if (! $version || ! $auction->termsAcceptances()->where('user_id',$user?->id)->where('terms_version_id',$version)->exists()) $reasons[] = 'TNC_VERSION_OUTDATED';

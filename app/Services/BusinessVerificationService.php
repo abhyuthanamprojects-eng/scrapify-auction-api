@@ -87,6 +87,8 @@ final class BusinessVerificationService
             'business_bank_match_status' => $verification->business_bank_match_status,
             'overall_kyb_status' => $verification->overall_kyb_status,
             'last_error_code' => $verification->last_error_code,
+            'staging_manual_available' => KybAccess::stagingAllowed($verification),
+            'gst_retry_available' => $verification->gstin_status === 'GSTIN_PENDING' && filled($verification->gstin),
             'review_reason' => $verification->review_reason,
             'rejection_reason' => $verification->rejection_reason,
             'verified_at' => $verification->verified_at?->toIso8601String(),
@@ -248,23 +250,58 @@ final class BusinessVerificationService
         }
     }
 
-    public function approve(BusinessVerification $verification, User $admin, string $reason): BusinessVerification
+    public function approve(BusinessVerification $verification, User $admin, string $reason, bool $stagingManual = false): BusinessVerification
     {
         abort_unless(GeneralSettings::bool('kyb_allow_admin_override', true), 403, 'Admin KYB override is disabled.');
-        $verification->update(['overall_kyb_status' => 'VERIFIED', 'approved_by' => $admin->id, 'approved_at' => now(), 'verified_at' => now(), 'expires_at' => now()->addDays(GeneralSettings::int('kyb_bank_validity_days', 365)), 'review_reason' => $reason, 'rejection_reason' => null]);
-        $verification->vendor?->update(['gst_number' => $verification->gstin, 'gst_status' => 'valid', 'bank_status' => 'valid', 'status' => 'approved', 'approved_at' => now()]);
-        AuditLogger::write('KYB_APPROVED', 'business_verification', (string) $verification->id, ['reason' => $reason]);
+        abort_if(trim($reason) === '', 422, 'An approval reason is required.');
+        if ($stagingManual) {
+            abort_unless(KybAccess::stagingAllowed($verification), 403, 'Staging approval is unavailable for this account.');
+        } else {
+            abort_unless($verification->gstin_status === 'GSTIN_VERIFIED' && $verification->bank_verification_status === 'BANK_VERIFIED',
+                422, 'GST and bank verification must be completed by their providers before approval.');
+        }
+        $previous = $verification->overall_kyb_status;
+        $status = $stagingManual ? 'STAGING_APPROVED' : 'VERIFIED';
+        \Illuminate\Support\Facades\DB::transaction(function () use ($verification, $admin, $reason, $previous, $status, $stagingManual) {
+            $verification->update(['overall_kyb_status' => $status, 'approved_by' => $admin->id, 'approved_at' => now(), 'verified_at' => $stagingManual ? null : now(), 'expires_at' => now()->addDays(GeneralSettings::int('kyb_bank_validity_days', 365)), 'review_reason' => $reason, 'rejection_reason' => null]);
+            $this->syncVendor($verification);
+            AuditLogger::writeFor($admin, $stagingManual ? 'KYB_STAGING_APPROVED' : 'KYB_APPROVED', 'business_verification', (string) $verification->id, ['reason' => $reason, 'previous_status' => $previous, 'new_status' => $status]);
+        });
         app(NotificationService::class)->push($verification->user, 'KYB_APPROVED', 'Business verification approved', 'Your business verification is now complete.', ['verification_id' => $verification->id], "kyb:{$verification->id}:approved");
         return $verification->fresh();
     }
 
     public function reject(BusinessVerification $verification, User $admin, string $reason): BusinessVerification
     {
+        abort_if(trim($reason) === '', 422, 'A rejection reason is required.');
+        $previous = $verification->overall_kyb_status;
+        \Illuminate\Support\Facades\DB::transaction(function () use ($verification, $admin, $reason, $previous) {
         $verification->update(['overall_kyb_status' => 'REJECTED', 'rejected_by' => $admin->id, 'rejected_at' => now(), 'rejection_reason' => $reason]);
         $verification->vendor?->update(['status' => 'rejected', 'rejection_reason' => $reason]);
-        AuditLogger::write('KYB_REJECTED', 'business_verification', (string) $verification->id, ['reason' => $reason]);
+        AuditLogger::writeFor($admin, 'KYB_REJECTED', 'business_verification', (string) $verification->id, ['reason' => $reason, 'previous_status' => $previous, 'new_status' => 'REJECTED']);
+        });
         app(NotificationService::class)->push($verification->user, 'KYB_REJECTED', 'Business verification requires changes', $reason, ['verification_id' => $verification->id], "kyb:{$verification->id}:rejected:{$verification->updated_at?->timestamp}");
         return $verification->fresh();
+    }
+
+    public function syncVendor(BusinessVerification $verification): void
+    {
+        $vendor = $verification->vendor;
+        if (! $vendor) return;
+        $updates = ['gst_number' => $verification->gstin];
+        $updates['gst_status'] = match ($verification->gstin_status) {
+            'GSTIN_VERIFIED' => 'valid', 'GSTIN_FAILED', 'GSTIN_ALREADY_REGISTERED' => 'invalid',
+            'GSTIN_REVIEW_REQUIRED' => 'manual_review', default => 'not_checked',
+        };
+        $updates['bank_status'] = match ($verification->bank_verification_status) {
+            'BANK_VERIFIED' => 'valid', 'BANK_FAILED' => 'invalid', default => 'not_checked',
+        };
+        if (KybAccess::verified($verification)) {
+            if ($vendor->status !== 'suspended') $updates += ['status' => 'approved', 'approved_at' => now()];
+        } elseif ($vendor->status === 'approved') {
+            $updates['status'] = 'pending';
+        }
+        $vendor->update($updates);
     }
 
     private function providerRequest(User $user, BusinessVerification $verification, string $type, string $provider, string $hash): VerificationProviderRequest
@@ -291,6 +328,7 @@ final class BusinessVerificationService
             default => ['bank_verification_status' => 'BANK_PENDING', 'overall_kyb_status' => 'BANK_PENDING'],
         };
         $verification->update($updates + ['last_error_code' => $errorCode]);
+        $this->syncVendor($verification->fresh());
         $auditAction = match ($type) {
             'GSTIN' => 'GST_VERIFICATION_UNAVAILABLE',
             'PAN' => 'PAN_VERIFICATION_UNAVAILABLE',
@@ -371,6 +409,7 @@ final class BusinessVerificationService
         $updates = ['overall_kyb_status' => $status];
         if ($status === 'VERIFIED') $updates += ['verified_at' => now(), 'expires_at' => now()->addDays(GeneralSettings::int('kyb_bank_validity_days', 365))];
         $verification->update($updates);
+        $this->syncVendor($verification->fresh());
     }
 
     private function matchStatus(?float $score, bool $valid): string
