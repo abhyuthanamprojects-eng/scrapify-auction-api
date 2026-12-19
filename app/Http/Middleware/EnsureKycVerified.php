@@ -43,8 +43,19 @@ class EnsureKycVerified
         if ($status === 'approved') {
             if ($user->role === 'seller' && GeneralSettings::bool('seller_kyb_required', true)) {
                 $kyb = BusinessVerification::where('user_id', $user->id)->first();
-                if (! KybAccess::verified($kyb)) {
-                    return response()->json(['code' => 'KYB_REQUIRED', 'kyb_status' => $kyb?->overall_kyb_status ?? 'NOT_STARTED', 'message' => 'Complete Business Verification before submitting this auction. Your draft can be saved and resumed.'], 403);
+                // Allow auction submission if GST is verified (minimum requirement)
+                // Full KYB (GST + Bank) required for bidding/publishing
+                $isSubmittingAuction = $request->is('api/v1/auctions/*/submit') || $request->is('api/v1/auctions');
+                $gstVerified = $kyb && $kyb->gstin_status === 'GSTIN_VERIFIED';
+
+                if (! $gstVerified) {
+                    return response()->json(['code' => 'GST_VERIFICATION_REQUIRED', 'kyb_status' => $kyb?->overall_kyb_status ?? 'NOT_STARTED', 'gstin_status' => $kyb?->gstin_status ?? 'NOT_STARTED', 'message' => 'GST verification is required before submitting an auction. Please verify your GSTIN.'], 403);
+                }
+
+                // For bidding, EMD locking, and other actions, require full KYB
+                $requiresFullKyb = ! $isSubmittingAuction;
+                if ($requiresFullKyb && ! KybAccess::verified($kyb)) {
+                    return response()->json(['code' => 'KYB_REQUIRED', 'kyb_status' => $kyb?->overall_kyb_status ?? 'NOT_STARTED', 'message' => 'Complete Business Verification (GST + Bank) before accessing this feature.'], 403);
                 }
             }
             return $next($request);

@@ -67,7 +67,9 @@ Route::prefix('v1')->group(function () {
     /* -------------------------------------------------------------- public */
     // Reachable without a token: the public listing, the token-access page and
     // the anonymous "Interested" click all predate registration.
-    Route::get('health', fn () => response()->json(['status' => 'ok']));
+    Route::get('health', function () {
+    return response()->json(['status' => 'ok']);
+});
     Route::get('pincode/{pincode}', [PincodeController::class, 'lookup']);
     Route::get('categories', [CategoryController::class, 'index']);
     Route::get('categories/{categoryId}/auction-template', [AuctionTemplateController::class, 'forCategory']);

@@ -108,7 +108,7 @@ class BusinessVerificationController extends Controller
         $query = BusinessVerification::with(['user:id,name,email,role', 'vendor:id,company_name'])->latest();
         if ($request->boolean('pending')) {
             $query->where(function ($q) {
-                $q->whereIn('overall_kyb_status', ['GSTIN_PENDING', 'BANK_PENDING', 'REVIEW_REQUIRED', 'REVERIFICATION_REQUIRED'])
+                $q->whereIn('overall_kyb_status', ['NOT_STARTED', 'GSTIN_PENDING', 'BANK_PENDING', 'REVIEW_REQUIRED', 'REVERIFICATION_REQUIRED'])
                     ->orWhere(function ($q) {
                         $q->where('gstin_status', 'GSTIN_PENDING')->whereNotIn('overall_kyb_status', ['VERIFIED', 'REJECTED', 'STAGING_APPROVED']);
                     });
