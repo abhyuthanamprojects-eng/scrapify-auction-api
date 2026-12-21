@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\BidderAlias;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -21,6 +22,7 @@ class BidResource extends JsonResource
             'sub_lot_id' => $this->whenLoaded('lot', fn () => $this->lot?->code),
             'vendor_id' => $private ? $this->whenLoaded('vendor', fn () => $this->vendor->code, $this->vendor_id) : null,
             'vendor_name' => $private ? $this->vendor_name : 'Participant',
+            'bidder_alias' => BidderAlias::forBid($request, $this->resource),
             'amount' => (float) $this->amount,
             'amount_inr' => (float) $this->amount,
             'is_proxy' => $this->is_proxy,
