@@ -8,6 +8,9 @@ use App\Models\Organization;
 use App\Models\Vendor;
 use App\Services\GeneralSettings;
 use App\Observers\AuditableObserver;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
@@ -24,6 +27,9 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        RateLimiter::for('password-reset-request', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));
+        RateLimiter::for('password-reset-submit', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
+
         // Provider settings saved in the admin panel override environment
         // fallbacks for long-running Laravel workers and broadcaster clients.
         if ($this->generalSettingsAvailable()) {
