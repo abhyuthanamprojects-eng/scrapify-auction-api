@@ -96,6 +96,7 @@ class EnterpriseAuctionIntegrationTest extends TestCase
         $vendorUser = User::whereNotNull('vendor_id')->first();
         $adminUser = User::where('role', 'super_admin')->first();
         $auction = Auction::first();
+        $auction->update(['status' => 'published']);
 
         $this->actingAs($vendorUser);
         $dispResponse = $this->postJson('/api/v1/disputes', [

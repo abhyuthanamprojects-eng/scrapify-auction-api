@@ -79,6 +79,8 @@ class BusinessVerificationTest extends TestCase
         $this->getJson('/api/v1/kyb/status')->assertOk()->assertJsonPath('data.overall_kyb_status', 'NOT_STARTED');
         $admin = User::factory()->create(['role' => 'admin', 'status' => 'active']);
         Sanctum::actingAs($admin);
+        $this->postJson("/api/v1/admin/kyb/{$verification->id}/approve", ['reason' => 'Reviewed sandbox evidence'])->assertStatus(422);
+        $verification->update(['gstin_status' => 'GSTIN_VERIFIED', 'bank_verification_status' => 'BANK_VERIFIED']);
         $this->postJson("/api/v1/admin/kyb/{$verification->id}/approve", ['reason' => 'Reviewed sandbox evidence'])->assertOk()->assertJsonPath('data.overall_kyb_status', 'VERIFIED');
     }
 }

@@ -258,10 +258,13 @@ class FullPlatformEndToEndFlowTest extends TestCase
         $verifyResponse = $this->getJson("/api/v1/gate-passes/verify/{$qrToken}");
         $verifyResponse->assertStatus(200)
             ->assertJsonPath('data.status', 'active')
-            ->assertJsonPath('data.booking.visitor_name', 'Rajesh Sharma (Senior QC Engineer)')
-            ->assertJsonPath('data.booking.vehicle_number', 'MH-12-PQ-9988');
+            ->assertJsonMissingPath('data.booking.visitor_name')
+            ->assertJsonMissingPath('data.booking.vehicle_number');
 
         // 3. Security Guard admits visitor at gate
+        $this->postJson("/api/v1/gate-passes/{$qrToken}/scan")->assertForbidden();
+        $guard = \App\Models\User::factory()->create(['role' => 'operations', 'status' => 'active']);
+        $this->actingAs($guard);
         $scanResponse = $this->postJson("/api/v1/gate-passes/{$qrToken}/scan");
         $scanResponse->assertStatus(200)
             ->assertJsonPath('success', true)
@@ -272,6 +275,7 @@ class FullPlatformEndToEndFlowTest extends TestCase
         $this->assertDatabaseHas('inspection_bookings', ['auction_id' => $auction->id, 'status' => 'attended']);
 
         // 4. Buyer locks EMD and places live bid
+        $this->actingAs($buyerUser);
         $wallet = app(\App\Services\WalletService::class)->forUser($buyerUser);
         $wallet->update(['balance' => 500000.00]);
 
