@@ -27,13 +27,16 @@ class AuctionListingPerformanceAndCacheTest extends TestCase
 
     public function test_public_vs_authenticated_cache_headers(): void
     {
-        $this->getJson('/api/v1/categories')
-            ->assertOk()
-            ->assertHeader('Cache-Control', 'public, max-age=300, s-maxage=600, stale-while-revalidate=120');
-
-        $this->getJson('/api/v1/auctions')
-            ->assertOk()
-            ->assertHeader('Cache-Control', 'public, max-age=10, s-maxage=30, stale-while-revalidate=60');
+        foreach ([
+            '/api/v1/categories' => ['public', 'max-age=300', 's-maxage=600', 'stale-while-revalidate=120'],
+            '/api/v1/auctions' => ['public', 'max-age=10', 's-maxage=30', 'stale-while-revalidate=60'],
+        ] as $url => $expected) {
+            $response = $this->getJson($url)->assertOk();
+            $actual = array_map('trim', explode(',', (string) $response->headers->get('Cache-Control')));
+            sort($actual);
+            sort($expected);
+            $this->assertSame($expected, $actual);
+        }
 
         $user = User::factory()->create(['role' => 'buyer', 'status' => 'active']);
         $token = $user->createToken('web', ['public:web'])->plainTextToken;
