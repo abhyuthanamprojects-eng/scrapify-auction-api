@@ -3,9 +3,10 @@
 namespace App\Events;
 
 use App\Models\Auction;
-use Illuminate\Broadcasting\Channel;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
@@ -14,7 +15,7 @@ use Illuminate\Queue\SerializesModels;
  * `auction.{code}` channel as BidPlaced so a single subscription covers
  * everything a live bidding screen needs.
  */
-class AuctionStateChanged implements ShouldBroadcast
+class AuctionStateChanged implements ShouldBroadcast, ShouldDispatchAfterCommit
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
@@ -24,7 +25,7 @@ class AuctionStateChanged implements ShouldBroadcast
 
     public function broadcastOn(): array
     {
-        return [new Channel('auction.'.$this->auction->code)];
+        return [new PrivateChannel('auction.'.$this->auction->code)];
     }
 
     public function broadcastAs(): string

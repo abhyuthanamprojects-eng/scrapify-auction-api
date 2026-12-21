@@ -101,6 +101,14 @@ class MasterAuctionBiddingFlowTest extends TestCase
             'role' => 'operations',
             'status' => 'active',
         ]);
+
+        foreach ([$this->sellerUser, $this->buyerUser1, $this->buyerUser2] as $user) {
+            \App\Models\BusinessVerification::create([
+                'user_id' => $user->id, 'vendor_id' => $user->vendor_id,
+                'role_type' => $user->role, 'gstin_status' => 'GSTIN_VERIFIED',
+                'bank_verification_status' => 'BANK_VERIFIED', 'overall_kyb_status' => 'VERIFIED',
+            ]);
+        }
     }
 
     public function test_role_enforcement_on_auction_creation(): void

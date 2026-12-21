@@ -3,9 +3,10 @@
 namespace App\Events;
 
 use App\Models\Bid;
-use Illuminate\Broadcasting\Channel;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
@@ -17,7 +18,7 @@ use Illuminate\Queue\SerializesModels;
  *
  * Run `php artisan reverb:start` locally to serve it.
  */
-class BidPlaced implements ShouldBroadcast
+class BidPlaced implements ShouldBroadcast, ShouldDispatchAfterCommit
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
@@ -27,7 +28,7 @@ class BidPlaced implements ShouldBroadcast
 
     public function broadcastOn(): array
     {
-        return [new Channel('auction.'.$this->bid->auction->code)];
+        return [new PrivateChannel('auction.'.$this->bid->auction->code)];
     }
 
     public function broadcastAs(): string

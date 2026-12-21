@@ -87,8 +87,13 @@ class ReviewRegressionTest extends TestCase
         });
         $start = now()->startOfMinute();
         foreach ([5, 40] as $delay) {
-            $auction = $this->auction(['status' => 'published', 'schedule_start' => $start, 'schedule_end' => $start->copy()->addMinutes(120)]);
+            $auction = $this->auction(['status' => 'published', 'published_at' => $start, 'schedule_start' => $start, 'schedule_end' => $start->copy()->addMinutes(120)]);
             app(AuctionScheduleService::class)->reconcile($auction, $start->copy()->addMinutes($delay));
+            if ($delay > 30) {
+                $this->assertSame('needs_action', $auction->fresh()->status);
+                $this->assertSame(0, $auction->slots()->count());
+                continue;
+            }
             $slot = $auction->slots()->firstOrFail();
             $this->assertTrue($slot->ends_at->equalTo($start->copy()->addMinutes(30)));
             $this->assertSame($delay > 30 ? 'closed' : 'active', $slot->status);

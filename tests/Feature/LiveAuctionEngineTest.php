@@ -40,6 +40,9 @@ class LiveAuctionEngineTest extends TestCase
             'status' => 'approved',
         ]);
         $user->update(['vendor_id' => $vendor->id]);
+        \App\Models\BusinessVerification::create(['user_id' => $user->id, 'vendor_id' => $vendor->id,
+            'role_type' => 'buyer', 'gstin_status' => 'GSTIN_VERIFIED',
+            'bank_verification_status' => 'BANK_VERIFIED', 'overall_kyb_status' => 'VERIFIED']);
         $wallet = app(WalletService::class)->forUser($user);
         app(WalletService::class)->credit($wallet, 'add_money', 100000.0, ['note' => 'live engine test']);
 
@@ -139,7 +142,7 @@ class LiveAuctionEngineTest extends TestCase
         $auction = Auction::create([
             'title' => 'Start test', 'company' => 'Scrapify', 'status' => 'published',
             'direction' => 'forward', 'starting_price' => 50000, 'bid_increment' => 1000,
-            'schedule_start' => now()->subMinute(), 'schedule_end' => now()->addHours(3),
+            'schedule_start' => now()->subMinute(), 'schedule_end' => now()->addHours(3), 'published_at' => now()->subMinutes(2),
         ]);
         $snapshot = AuctionConfigSnapshot::create([
             'auction_id' => $auction->id, 'version' => 1, 'frozen_by' => $admin->id,
@@ -191,6 +194,94 @@ class LiveAuctionEngineTest extends TestCase
         $publicEvent = (new BidPlaced(Bid::latest('id')->firstOrFail()->load(['auction', 'lot'])))->broadcastWith();
         $this->assertArrayNotHasKey('vendor_id', $publicEvent['bid']);
         $this->assertArrayNotHasKey('vendor_name', $publicEvent['bid']);
+    }
+
+    public function test_independent_buyers_observe_stable_aliases_and_latest_price(): void
+    {
+        [$auction, , $first] = $this->liveAuction();
+        [$second] = $this->bidder('second-'.uniqid().'@example.test');
+        $base = "/api/v1/auctions/{$auction->code}";
+
+        Sanctum::actingAs($first);
+        $this->postJson("{$base}/bids", ['amount' => 50000, 'idempotency_key' => 'first-1'])
+            ->assertCreated()->assertJsonPath('bid.bidder_alias', 'Bidder 1');
+
+        Sanctum::actingAs($second);
+        $this->getJson("{$base}/live-state")->assertOk()->assertJsonPath('current_price_inr', 50000);
+        $this->postJson("{$base}/bids", ['amount' => 51000, 'idempotency_key' => 'second-1'])
+            ->assertCreated()->assertJsonPath('bid.bidder_alias', 'Bidder 2');
+
+        Sanctum::actingAs($first);
+        $this->getJson("{$base}/live-state")->assertOk()
+            ->assertJsonPath('current_price_inr', 51000)->assertJsonPath('own_rank', 2);
+        $this->postJson("{$base}/bids", ['amount' => 52000, 'idempotency_key' => 'first-2'])
+            ->assertCreated()->assertJsonPath('bid.bidder_alias', 'Bidder 1');
+
+        Sanctum::actingAs($second);
+        $this->getJson("{$base}/live-state")->assertOk()
+            ->assertJsonPath('current_price_inr', 52000)->assertJsonPath('own_rank', 2)
+            ->assertJsonPath('participant_count', 2);
+        $this->getJson("{$base}/bids")->assertOk()
+            ->assertJsonPath('data.0.bidder_alias', 'Bidder 1')
+            ->assertJsonPath('data.1.bidder_alias', 'Bidder 2')
+            ->assertJsonPath('data.2.bidder_alias', 'Bidder 1')
+            ->assertJsonPath('data.0.vendor_id', null)
+            ->assertJsonPath('data.1.vendor_id', null);
+    }
+
+    public function test_buyer_history_identifies_self_and_other_companies_across_sessions(): void
+    {
+        [$auction, , $first, $firstVendor] = $this->liveAuction('forward', 50);
+        $auction->update(['starting_price' => 100, 'emd_amount' => 0]);
+        [$second, $secondVendor] = $this->bidder('second-'.uniqid().'@example.test');
+        [$outsider] = $this->bidder('outsider-'.uniqid().'@example.test');
+        $tokens = [];
+        foreach ([$first, $second, $outsider] as $user) {
+            $tokens[$user->id] = $user->createToken('isolated-qa', ['public:web'])->plainTextToken;
+        }
+        $base = "/api/v1/auctions/{$auction->code}";
+        $as = function ($user) use ($tokens) {
+            auth()->forgetGuards();
+            $this->withToken($tokens[$user->id]);
+        };
+
+        foreach ([[$first, 100], [$first, 150], [$second, 200], [$first, 250], [$second, 300], [$first, 350]] as [$user, $amount]) {
+            $as($user);
+            $this->postJson("{$base}/bids", ['amount' => $amount, 'idempotency_key' => "qa-{$amount}"])
+                ->assertCreated()->assertJsonPath('bid.is_mine', true);
+        }
+
+        $as($first);
+        $this->getJson("{$base}/bids")->assertOk()
+            ->assertJsonPath('data.0.is_mine', true)
+            ->assertJsonPath('data.1.is_mine', false)
+            ->assertJsonPath('data.1.bidder_display_name', $secondVendor->company_name)
+            ->assertJsonPath('data.2.is_mine', true)
+            ->assertJsonPath('data.4.bidder_display_name', null);
+
+        $as($second);
+        $this->getJson("{$base}/bids")->assertOk()
+            ->assertJsonPath('data.0.is_mine', false)
+            ->assertJsonPath('data.0.bidder_display_name', $firstVendor->company_name)
+            ->assertJsonPath('data.1.is_mine', true);
+
+        $as($outsider);
+        $this->getJson("{$base}/bids")->assertOk()
+            ->assertJsonPath('data.0.is_mine', false)
+            ->assertJsonPath('data.0.bidder_display_name', null)
+            ->assertJsonPath('data.0.vendor_id', null);
+
+        auth()->forgetGuards();
+        $this->flushHeaders();
+        $this->getJson("{$base}/bids")->assertOk()
+            ->assertJsonPath('data.0.is_mine', false)
+            ->assertJsonPath('data.0.bidder_display_name', null);
+
+        $admin = User::factory()->create(['role' => 'operations', 'status' => 'active']);
+        Sanctum::actingAs($admin);
+        $this->postJson("{$base}/close")->assertOk();
+        $this->assertSame($firstVendor->id, $auction->fresh()->winner_vendor_id);
+        $this->assertEquals(350, $auction->fresh()->final_price);
     }
 
     public function test_auditor_can_read_live_state_but_cannot_mutate_live_engine(): void

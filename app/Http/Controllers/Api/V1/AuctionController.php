@@ -238,6 +238,9 @@ class AuctionController extends Controller
             'A closed or cancelled auction cannot be edited.',
         );
 
+        abort_if(in_array($auction->status, ['published', 'live', 'extended', 'paused', 'settled'], true),
+            422, 'Published or historical auction terms cannot be edited.');
+
         $isStaff = $request->user()->hasPermission('auctions.approve') || $request->user()->hasPermission('auctions.create_any');
         abort_if(
             ! $isStaff && $auction->status === 'pending_approval',
@@ -465,13 +468,15 @@ class AuctionController extends Controller
             abort_if(! empty($unverified), 422, 'Required documents have not been verified: '.implode(', ', array_unique($unverified)).'. Review all required documents before approving.');
         }
 
-        $auction->update([
+        $changed = Auction::whereKey($auction->id)->where('status', 'pending_approval')->update([
             'status' => 'approved',
             'review_comment' => $data['remarks'] ?? null,
             'reviewed_by' => $request->user()->id,
             'approved_at' => now(),
             'approved_submission_version' => $currentVersion,
         ]);
+        abort_unless($changed === 1, 422, 'This auction is no longer awaiting approval.');
+        $auction->refresh();
 
         AuditLogger::write("Approved auction {$auction->code} (submission v{$currentVersion})", 'Auction', $auction->code);
 
@@ -495,12 +500,15 @@ class AuctionController extends Controller
     {
         $data = $request->validate(['comment' => ['required', 'string', 'max:2000']]);
         $auction = Auction::where('code', $code)->firstOrFail();
+        abort_unless($auction->status === 'pending_approval', 422, 'Only an auction awaiting approval can be sent back.');
 
-        $auction->update([
+        $changed = Auction::whereKey($auction->id)->where('status', 'pending_approval')->update([
             'status' => 'sent_back',
             'review_comment' => $data['comment'],
             'reviewed_by' => $request->user()->id,
         ]);
+        abort_unless($changed === 1, 422, 'This auction is no longer awaiting approval.');
+        $auction->refresh();
 
         AuditLogger::write("Requested changes for auction {$auction->code}: {$data['comment']}", 'Auction', $auction->code);
 
@@ -522,12 +530,15 @@ class AuctionController extends Controller
     {
         $data = $request->validate(['comment' => ['required', 'string', 'max:2000']]);
         $auction = Auction::where('code', $code)->firstOrFail();
+        abort_unless($auction->status === 'pending_approval', 422, 'Only an auction awaiting approval can be rejected.');
 
-        $auction->update([
+        $changed = Auction::whereKey($auction->id)->where('status', 'pending_approval')->update([
             'status' => 'rejected',
             'review_comment' => $data['comment'],
             'reviewed_by' => $request->user()->id,
         ]);
+        abort_unless($changed === 1, 422, 'This auction is no longer awaiting approval.');
+        $auction->refresh();
 
         AuditLogger::write("Rejected auction {$auction->code}: {$data['comment']}", 'Auction', $auction->code);
 
@@ -575,7 +586,8 @@ class AuctionController extends Controller
             'channels.*' => ['string', 'max:60'],
         ]);
 
-        $auction = Auction::where('code', $code)->firstOrFail();
+        return \DB::transaction(function () use ($request, $code, $data): AuctionResource {
+        $auction = Auction::where('code', $code)->lockForUpdate()->firstOrFail();
 
         abort_unless($auction->status === 'approved', 422, 'Only an approved auction can be published.');
         $this->assertCompleteCommercialSchedule($auction);
@@ -648,7 +660,6 @@ class AuctionController extends Controller
         $readiness = app(AuctionReadinessService::class)->check($auction->fresh());
         if (! $readiness['ready']) {
             $auction->update([
-                'status' => 'pending_readiness',
                 'review_comment' => 'Pending readiness: '.implode(' ', $readiness['reasons']),
             ]);
         }
@@ -657,50 +668,24 @@ class AuctionController extends Controller
         broadcast(new AuctionStateChanged($auction, $auction->status));
 
         return new AuctionResource($auction);
+        });
     }
 
     /** Flip a published auction into live bidding. */
     public function golive(Request $request, string $code): AuctionResource
     {
         $auction = Auction::where('code', $code)->firstOrFail();
-
-        // START is safe to retry after the first committed start. Return the
-        // authoritative state instead of treating a double-click as an error.
         if ($auction->status === 'live' && $auction->actual_started_at) {
             return new AuctionResource($auction->fresh(['slots']));
         }
-
-        abort_unless(
-            in_array($auction->status, ['published', 'approved', 'pending_readiness'], true),
-            422,
-            'Only a published auction can go live.',
-        );
-
-        $readiness = app(AuctionReadinessService::class)->check($auction);
+        abort_unless(in_array($auction->status, ['published', 'pending_readiness'], true)
+            && $auction->published_at && $auction->schedule_start && $auction->schedule_start->lessThanOrEqualTo(now()),
+            422, 'Only a published auction whose scheduled start is due can go live.');
+        $readiness = app(AuctionReadinessService::class)->check($auction, now());
         abort_unless($readiness['ready'], 422, 'Auction is not ready: '.implode(', ', $readiness['reasons']));
-
-        $auction = \DB::transaction(function () use ($auction) {
-            $locked = Auction::whereKey($auction->id)->lockForUpdate()->firstOrFail();
-            if ($locked->actual_started_at) return $locked;
-            $startsAt = now();
-            $duration = (int) $locked->frozenConfig('initial_slot_minutes', \App\Services\GeneralSettings::int('initial_slot_minutes', 30));
-            $endsAt = $startsAt->copy()->addMinutes($duration);
-            $hardEnd = $startsAt->copy()->addMinutes((int) $locked->frozenConfig('maximum_auction_duration_minutes', \App\Services\GeneralSettings::int('maximum_auction_duration_minutes', 120)));
-            if ($endsAt->gt($hardEnd)) $endsAt = $hardEnd;
-            AuctionSlot::firstOrCreate(['auction_id'=>$locked->id,'sequence'=>1],['type'=>'initial','starts_at'=>$startsAt,'ends_at'=>$endsAt,'cutoff_at'=>$endsAt->copy()->subMilliseconds((int)$locked->frozenConfig('bid_cutoff_ms',500)),'status'=>'active']);
-            $locked->update(['status'=>'live','actual_started_at'=>$startsAt,'schedule_end'=>$hardEnd]);
-            return $locked->fresh(['slots']);
-        });
-
-        AuditLogger::write('AUCTION_STARTED', 'auction', (string) $auction->id, [
-            'auction_code' => $auction->code,
-            'actual_started_at' => $auction->actual_started_at?->toIso8601String(),
-            'hard_end_at' => $auction->schedule_end?->toIso8601String(),
-        ], $request->user());
-
-        broadcast(new AuctionStateChanged($auction, 'live'));
-
-        return new AuctionResource($auction);
+        $auction = app(\App\Services\AuctionScheduleService::class)->reconcile($auction);
+        abort_unless($auction->status === 'live', 422, 'The auction could not start.');
+        return new AuctionResource($auction->fresh(['slots']));
     }
 
     public function readiness(Request $request, string $code): JsonResponse
@@ -791,11 +776,8 @@ class AuctionController extends Controller
         $auction = \DB::transaction(function () use ($code, $data) {
             $auction = Auction::where('code', $code)->lockForUpdate()->firstOrFail();
 
-            abort_if(
-                in_array($auction->status, ['closed', 'cancelled'], true),
-                422,
-                'This auction is already closed.',
-            );
+            abort_unless(in_array($auction->status, ['live', 'extended', 'paused'], true),
+                422, 'Only a live auction can be closed.');
 
             return app(\App\Services\AuctionClosureService::class)->close($auction, $data['reason'], 'ADMIN_CLOSE');
         });
@@ -848,13 +830,13 @@ class AuctionController extends Controller
     public function cancel(Request $request, string $code): AuctionResource
     {
         $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
-        $auction = Auction::where('code', $code)->firstOrFail();
-
-        $auction->update([
-            'status' => 'cancelled',
-            'closed_at' => now(),
-            'review_comment' => $data['reason'],
-        ]);
+        $auction = \DB::transaction(function () use ($code, $data) {
+            $auction = Auction::where('code', $code)->lockForUpdate()->firstOrFail();
+            abort_if(in_array($auction->status, ['closed', 'settled', 'cancelled'], true), 422, 'This auction is already terminal.');
+            abort_if($auction->bids()->exists(), 422, 'Close an auction with accepted bids through the result workflow.');
+            $auction->update(['status' => 'cancelled', 'closed_at' => now(), 'review_comment' => $data['reason']]);
+            return $auction;
+        });
 
         $this->emd->releaseLosers($auction);
         broadcast(new AuctionStateChanged($auction, 'cancelled'));
@@ -1314,7 +1296,8 @@ class AuctionController extends Controller
 
     private function assertCanViewAuction(Request $request, Auction $auction): void
     {
-        if (in_array((string) $auction->status, ['published', 'live', 'extended', 'paused', 'closed'], true)) {
+        if (in_array((string) $auction->status, ['published', 'live', 'extended', 'paused', 'closed'], true)
+            || ($auction->status === 'pending_readiness' && $auction->published_at)) {
             return;
         }
         $user = $request->user();
@@ -1338,6 +1321,10 @@ class AuctionController extends Controller
             422,
             'A positive reserve price (or reserve N/A flag) is required.',
         );
+        if (! $auction->reserve_na) {
+            abort_if($auction->lots()->whereNotNull('reserve_price')->where('reserve_price', '<=', 0)->exists(),
+                422, 'Each entered lot reserve must be positive.');
+        }
         abort_unless(
             (float) $auction->bid_increment > 0,
             422,

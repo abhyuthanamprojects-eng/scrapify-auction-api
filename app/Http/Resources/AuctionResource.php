@@ -79,6 +79,7 @@ class AuctionResource extends JsonResource
             'starting_price_inr' => $this->starting_price !== null ? (float) $this->starting_price : null,
             'bid_increment_inr' => (float) $this->bid_increment,
             'emd_amount_inr' => (float) $this->emd_amount,
+            'emd_required' => (bool) $this->frozenConfig('emd_required', true),
             'emd_percentage' => $this->reserve_price > 0
                 ? round(((float) $this->emd_amount / (float) $this->reserve_price) * 100, 1)
                 : 0,
