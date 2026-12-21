@@ -66,7 +66,7 @@ class PasswordResetController extends Controller
                         default => $scheme,
                     },
                 ]);
-                Mail::raw("A password reset was requested for your Scrapify Auctions account.\n\n".$link."\n\nThis link expires in 60 minutes. If you did not request it, ignore this email.", function ($message) use ($sentTo, $from, $name) {
+                Mail::send(['html' => 'emails.password-reset', 'text' => 'emails.password-reset-text'], ['link' => $link], function ($message) use ($sentTo, $from, $name) {
                     $message->to($sentTo)->subject('Reset your Scrapify Auctions password');
                     if (filter_var($from, FILTER_VALIDATE_EMAIL)) {
                         $message->from($from, $name);
