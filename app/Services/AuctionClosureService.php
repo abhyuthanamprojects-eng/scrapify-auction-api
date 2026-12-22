@@ -14,6 +14,10 @@ final class AuctionClosureService
     {
         return DB::transaction(function () use ($auction, $reason, $resultReason, $clock): Auction {
             $auction = Auction::whereKey($auction->id)->lockForUpdate()->firstOrFail();
+            if ($auction->status === 'closed') {
+                return $auction;
+            }
+            abort_unless(in_array($auction->status, ['live', 'extended', 'paused'], true), 422, 'Only a live auction can be closed.');
             $now = $clock ?? now();
             $winning = $auction->bids()->orderBy('amount', $auction->isReverse() ? 'asc' : 'desc')
                 ->orderBy('created_at')->orderBy('id')->first();

@@ -79,6 +79,7 @@ class AuctionResource extends JsonResource
             'starting_price_inr' => $this->starting_price !== null ? (float) $this->starting_price : null,
             'bid_increment_inr' => (float) $this->bid_increment,
             'emd_amount_inr' => (float) $this->emd_amount,
+            'emd_required' => (bool) $this->frozenConfig('emd_required', true),
             'emd_percentage' => $this->reserve_price > 0
                 ? round(((float) $this->emd_amount / (float) $this->reserve_price) * 100, 1)
                 : 0,
@@ -91,6 +92,10 @@ class AuctionResource extends JsonResource
             'status' => $effectiveStatus,
             'submitted_by' => $this->submitted_by_name,
             'owner_user_id' => $this->submitted_by,
+            'seller_workspace_access' => (bool) ($user && $user->hasRole('seller') && (
+                (int) $this->submitted_by === (int) $user->id ||
+                ($user->organization_id !== null && (int) $this->organization_id === (int) $user->organization_id)
+            )),
             'submitted_at' => $this->submitted_at?->toIso8601String(),
             'schedule_start' => $this->schedule_start?->toIso8601String(),
             'registration_end' => $participation['registration_end'],
@@ -178,6 +183,8 @@ class AuctionResource extends JsonResource
                 ? ($this->review_comment !== 'Reserve price not met' && ($this->winner_vendor_id !== null || $this->reserve_na || $this->reserve_price === null))
                 : null,
             'interested_count' => $this->whenCounted('interestedBidders'),
+            'is_invited' => $user ? (bool) ($this->recipient_invitation_exists
+                ?? $this->vendorInvitations()->forRecipient($user)->exists()) : false,
             'is_interested' => $user
                 ? $this->interestedBidders()->where('user_id', $user->id)->exists()
                 : false,

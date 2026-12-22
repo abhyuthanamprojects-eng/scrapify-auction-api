@@ -3,10 +3,11 @@
 namespace App\Services;
 
 use App\Models\Auction;
+use Carbon\CarbonInterface;
 
 final class AuctionReadinessService
 {
-    public function check(Auction $auction): array
+    public function check(Auction $auction, ?CarbonInterface $scheduledStartClock = null): array
     {
         $minimum = (int) $auction->frozenConfig('minimum_participants', GeneralSettings::int('minimum_participants', 3));
         $eligible = app(AuctionEligibilityService::class)->count($auction);
@@ -20,7 +21,10 @@ final class AuctionReadinessService
             'rfq_finalized' => ! $auction->frozenConfig('rfq_required', false) || (bool) $auction->final_rfq_value,
             'minimum_participants' => $eligible >= $minimum,
             'schedule' => (bool) $auction->schedule_start,
-            'schedule_future' => ! $auction->schedule_start || $auction->schedule_start->isFuture(),
+            'schedule_future' => $scheduledStartClock
+                ? $auction->schedule_start && $auction->schedule_start->lessThanOrEqualTo($scheduledStartClock)
+                    && (! $auction->schedule_end || $auction->schedule_end->greaterThan($scheduledStartClock))
+                : ! $auction->schedule_start || $auction->schedule_start->isFuture(),
             'not_cancelled' => $auction->status !== 'cancelled',
         ];
         $messages = [
