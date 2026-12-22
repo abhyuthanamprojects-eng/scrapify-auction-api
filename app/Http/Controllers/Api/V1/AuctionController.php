@@ -392,7 +392,12 @@ class AuctionController extends Controller
 
     public function submit(string $code): AuctionResource
     {
-        $auction = Auction::where('code', $code)->firstOrFail();
+        return \Illuminate\Support\Facades\DB::transaction(fn () => $this->submitLocked($code));
+    }
+
+    private function submitLocked(string $code): AuctionResource
+    {
+        $auction = Auction::where('code', $code)->lockForUpdate()->firstOrFail();
 
         abort_unless(auth()->user()->hasPermission('auctions.approve') || $auction->submitted_by === auth()->id(), 403, 'You may only submit your own auction.');
 
@@ -568,10 +573,16 @@ class AuctionController extends Controller
 
     public function updateConfiguration(Request $request, string $code): AuctionResource
     {
-        $auction = Auction::where('code', $code)->firstOrFail();
+        return \Illuminate\Support\Facades\DB::transaction(fn () => $this->updateConfigurationLocked($request, $code));
+    }
+
+    private function updateConfigurationLocked(Request $request, string $code): AuctionResource
+    {
+        $auction = Auction::where('code', $code)->lockForUpdate()->firstOrFail();
         $this->authorizeOwnerOrStaff($request, $auction);
         abort_unless(in_array($auction->status, ['draft', 'pending_approval', 'sent_back', 'approved'], true), 422, 'Auction configuration is locked after publication.');
         $data = $request->validate([
+            'bid_extension_minutes' => ['sometimes', 'integer', 'in:3,5,10'],
             'rfq_required' => ['sometimes', 'boolean'], 'rfq_mode' => ['sometimes', 'in:DOCUMENT,DISCOVERY_ROUND,HYBRID'],
             'rfq_benchmark_strategy' => ['sometimes', 'in:HIGHEST_VALID,LOWEST_VALID,AVERAGE,MEDIAN,DOCUMENT_APPROVED,DISCOVERY_RESULT,ADMIN_APPROVED'],
             'emd_required' => ['sometimes', 'boolean'], 'emd_type' => ['sometimes', 'in:PERCENTAGE,FIXED'],
@@ -585,6 +596,10 @@ class AuctionController extends Controller
             'winner_default_policy' => ['sometimes', 'in:NO_FORFEITURE,ACTUAL_LOSS_ONLY,FULL_EMD_FORFEITURE,ADMIN_APPROVED'],
             'fallback_exhaustion_policy' => ['sometimes', 'in:NO_FURTHER_FALLBACK,NEXT_RANK_ALLOWED,REAUCTION_REQUIRED,ADMIN_MANUAL_DECISION'],
         ]);
+        if (array_key_exists('bid_extension_minutes', $data) && $auction->submission_version > 0) {
+            abort_unless((int) data_get($auction->config_draft, 'bid_extension_minutes') === (int) $data['bid_extension_minutes'],
+                422, 'Bid extension time is final after submission.');
+        }
         $auction->update(['config_draft' => array_merge($auction->config_draft ?? [], $data)]);
         return new AuctionResource($auction->fresh());
     }
@@ -642,6 +657,7 @@ class AuctionController extends Controller
                 'emd_amount' => (float) $auction->emd_amount,
                 'direction' => $auction->direction,
                 'bid_increment' => (float) $auction->bid_increment,
+                'bid_extension_minutes' => $config['bid_extension_minutes'] ?? null,
                 'schedule_start' => $auction->schedule_start?->toIso8601String(),
                 'schedule_end' => $auction->schedule_end?->toIso8601String(),
                 'payment_terms' => $auction->payment_terms,
@@ -718,6 +734,21 @@ class AuctionController extends Controller
         abort(422, 'Live auction timing is immutable. Close the current slot and start a continuation slot instead.');
     }
 
+    public function pause(Request $request, string $code): AuctionResource
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'max:500'],
+            'message' => ['required', 'string', 'max:1000'], 'resume_at' => ['nullable', 'date', 'after:now']]);
+        $auction = Auction::where('code', $code)->firstOrFail();
+        $at = isset($data['resume_at']) ? \Illuminate\Support\Carbon::parse($data['resume_at'])->utc() : null;
+        return new AuctionResource(app(\App\Services\AuctionPauseService::class)->pause($auction, $request->user(), $data['reason'], $data['message'], $at));
+    }
+
+    public function resumeAuction(Request $request, string $code): AuctionResource
+    {
+        $auction = Auction::where('code', $code)->firstOrFail();
+        return new AuctionResource(app(\App\Services\AuctionPauseService::class)->resume($auction, $request->user()));
+    }
+
     public function closeSlot(Request $request, string $code, int $slot): JsonResponse
     {
         $data = $request->validate(['reason' => ['required', 'in:TIME_ELAPSED,NO_CONTINUATION,MAX_DURATION,ADMIN_FORCE_CLOSE,AUCTION_CANCELLED']]);
@@ -749,8 +780,7 @@ class AuctionController extends Controller
             abort_if($last->status !== 'closed', 422, 'The current slot must be closed first.');
 
             $start = now();
-            $hardEnd = ($auction->actual_started_at ?? $auction->schedule_start ?? $auction->published_at ?? $auction->created_at)
-                ->copy()->addMinutes((int) $auction->frozenConfig('maximum_auction_duration_minutes', \App\Services\GeneralSettings::int('maximum_auction_duration_minutes', 120)));
+            $hardEnd = $auction->hardDeadline() ?? now();
             $duration = (int) $auction->frozenConfig('continuation_slot_minutes', \App\Services\GeneralSettings::int('continuation_slot_minutes', 2));
             $end = min($start->copy()->addMinutes($duration)->getTimestamp(), $hardEnd->getTimestamp());
             abort_if($end <= $start->getTimestamp(), 422, 'Maximum auction duration has been reached.');
@@ -979,6 +1009,9 @@ class AuctionController extends Controller
         $isStaff = $user?->hasPermission('auction.live.view') && ! $user->hasRole('buyer', 'seller');
         $auction = Auction::where('code', $code)->with(['lots', 'configSnapshot', 'category'])->firstOrFail();
         $this->assertCanViewAuction($request, $auction);
+        if ($auction->status === 'paused' && $auction->resume_at?->lte(now())) {
+            $auction = app(\App\Services\AuctionScheduleService::class)->reconcile($auction);
+        }
         $slot = $auction->slots()->where('status', 'active')->latest('sequence')->first();
         $serverTime = now();
         $activeBids = $auction->bids();
@@ -1001,7 +1034,7 @@ class AuctionController extends Controller
         // stop. For legacy live rows without it, expose the stored end time
         // instead of inferring an already-expired deadline from old timestamps.
         $hardEnd = $auction->actual_started_at
-            ? $auction->actual_started_at->copy()->addMinutes($hardDuration)
+            ? $auction->hardDeadline()
             : ($auction->schedule_end ?? $auction->schedule_start?->copy()->addMinutes($hardDuration));
         if ($hardEnd && $auction->schedule_end && $hardEnd->gt($auction->schedule_end)) {
             $hardEnd = $auction->schedule_end->copy();
@@ -1019,9 +1052,12 @@ class AuctionController extends Controller
             'category' => $auction->category?->name ?? $auction->material_type,
             'location' => $auction->location,
             'status' => $auction->status,
+            'pause_message' => $auction->pause_message,
+            'paused_at' => $auction->paused_at?->toIso8601String(),
+            'resume_at' => $auction->resume_at?->toIso8601String(),
             'participation' => app(\App\Services\AuctionEligibilityService::class)->participationState($auction, $user?->vendor),
             'can_join' => (bool) $user?->vendor && app(\App\Services\AuctionEligibilityService::class)->isParticipant($auction, $user->vendor) && in_array($auction->status, ['live', 'extended', 'paused'], true),
-            'can_bid' => (bool) $user?->vendor && app(\App\Services\AuctionEligibilityService::class)->isParticipant($auction, $user->vendor) && in_array($auction->status, ['live', 'extended', 'paused'], true),
+            'can_bid' => (bool) $user?->vendor && app(\App\Services\AuctionEligibilityService::class)->isParticipant($auction, $user->vendor) && $auction->status === 'live',
             'direction' => $auction->direction,
             'starting_price_inr' => $auction->starting_price !== null ? (float) $auction->starting_price : null,
             'current_highest_inr' => $current,
@@ -1060,7 +1096,7 @@ class AuctionController extends Controller
                 'status' => $slot->status,
             ] : null,
             'seconds_remaining' => $slot?->ends_at
-                ? max(0, $serverTime->diffInSeconds($slot->ends_at, false))
+                ? max(0, ($auction->paused_at ?? $serverTime)->diffInSeconds($slot->ends_at, false))
                 : null,
             'lots' => $auction->lots->map(fn ($l) => [
                 'id' => $l->code,

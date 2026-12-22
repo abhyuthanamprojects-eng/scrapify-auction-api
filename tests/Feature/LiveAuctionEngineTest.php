@@ -90,6 +90,78 @@ class LiveAuctionEngineTest extends TestCase
         $this->assertSame($slot->id, Bid::where('auction_id', $auction->id)->value('slot_id'));
     }
 
+    public function test_selected_extension_applies_only_to_accepted_bids(): void
+    {
+        foreach ([3, 5, 10] as $minutes) {
+            [$auction, $slot, $user] = $this->liveAuction();
+            $snapshot = AuctionConfigSnapshot::create([
+                'auction_id' => $auction->id, 'version' => 1, 'frozen_at' => now(),
+                'config' => ['bid_extension_minutes' => $minutes, 'maximum_auction_duration_minutes' => 120, 'emd_required' => false],
+            ]);
+            $auction->update(['config_snapshot_id' => $snapshot->id]);
+            $originalEnd = $slot->ends_at->copy();
+            Sanctum::actingAs($user);
+            $payload = ['amount' => 50000, 'idempotency_key' => 'extension-'.$minutes];
+            $this->postJson("/api/v1/auctions/{$auction->code}/bids", $payload)->assertCreated();
+            $this->assertTrue($slot->fresh()->ends_at->equalTo($originalEnd->copy()->addMinutes($minutes)));
+            $this->postJson("/api/v1/auctions/{$auction->code}/bids", $payload)->assertCreated();
+            $this->postJson("/api/v1/auctions/{$auction->code}/bids", [
+                'amount' => 1, 'idempotency_key' => 'invalid-'.$minutes,
+            ])->assertStatus(422);
+            $this->assertTrue($slot->fresh()->ends_at->equalTo($originalEnd->copy()->addMinutes($minutes)));
+            $this->assertSame(1, $auction->extensions()->count());
+        }
+    }
+
+    public function test_forward_and_reverse_bids_resume_and_settle_with_frozen_timing(): void
+    {
+        \Illuminate\Support\Carbon::setTestNow(now()->startOfSecond());
+        try {
+            foreach (['forward', 'reverse'] as $direction) {
+                [$auction, $slot, $first, $firstVendor] = $this->liveAuction($direction);
+                [$second, $secondVendor] = $this->bidder('second-'.uniqid().'@example.com');
+                $seller = User::factory()->create(['role' => 'seller', 'status' => 'active']);
+                $snapshot = AuctionConfigSnapshot::create(['auction_id' => $auction->id, 'version' => 1,
+                    'frozen_at' => now(), 'config' => ['bid_extension_minutes' => 5, 'emd_required' => false, 'maximum_auction_duration_minutes' => 120]]);
+                $auction->update(['config_snapshot_id' => $snapshot->id, 'submitted_by' => $seller->id]);
+                $end = $slot->ends_at->copy();
+                $bidding = app(\App\Services\BiddingService::class);
+                $bidding->place($auction, $firstVendor, $first, 50000);
+                Sanctum::actingAs($seller, ['public:web']);
+                $pauses = app(\App\Services\AuctionPauseService::class);
+                $pauses->pause($auction, $seller, 'Break', 'Scheduled break', now()->addDay());
+                \Illuminate\Support\Carbon::setTestNow(now()->addDay());
+                $auction = app(\App\Services\AuctionScheduleService::class)->reconcile($auction);
+                $bidding->place($auction, $secondVendor, $second, $direction === 'forward' ? 51000 : 49000);
+                $this->assertTrue($slot->fresh()->ends_at->equalTo($end->addDay()->addMinutes(10)));
+                $closed = app(\App\Services\AuctionClosureService::class)->close($auction, 'Test close', 'TEST_CLOSE');
+                $this->assertSame('closed', $closed->status);
+                $result = AuctionResult::where('auction_id', $auction->id)->firstOrFail();
+                $this->assertSame($secondVendor->id, $result->winner_vendor_id);
+                $this->assertSame($direction === 'forward' ? 'H1' : 'L1', $result->ranking_snapshot[0]['rank']);
+            }
+        } finally {
+            \Illuminate\Support\Carbon::setTestNow();
+        }
+    }
+
+    public function test_extension_stops_at_the_maximum_duration(): void
+    {
+        \Illuminate\Support\Carbon::setTestNow(now()->startOfSecond());
+        try {
+            [$auction, $slot, $user, $vendor] = $this->liveAuction();
+            $snapshot = AuctionConfigSnapshot::create(['auction_id' => $auction->id, 'version' => 1,
+                'frozen_at' => now(), 'config' => ['bid_extension_minutes' => 10, 'emd_required' => false, 'maximum_auction_duration_minutes' => 25]]);
+            $auction->update(['config_snapshot_id' => $snapshot->id]);
+            $hardEnd = $auction->fresh()->hardDeadline();
+            app(\App\Services\BiddingService::class)->place($auction, $vendor, $user, 50000);
+            $this->assertTrue($slot->fresh()->ends_at->equalTo($hardEnd));
+            $this->assertSame(1, $auction->extensions()->count());
+        } finally {
+            \Illuminate\Support\Carbon::setTestNow();
+        }
+    }
+
     public function test_bid_at_or_after_server_cutoff_is_rejected_without_extending_slot(): void
     {
         [$auction, $slot, $user] = $this->liveAuction();

@@ -29,6 +29,9 @@ class BiddingService
      */
     public function place(Auction $auction, Vendor $vendor, ?User $user, float $amount, ?int $lotId = null, ?string $ip = null, bool $isProxy = false, ?string $idempotencyKey = null): Bid
     {
+        if ($auction->status === 'paused' && $auction->resume_at?->lte(now())) {
+            $auction = app(AuctionScheduleService::class)->reconcile($auction);
+        }
         return DB::transaction(function () use ($auction, $vendor, $user, $amount, $lotId, $ip, $isProxy, $idempotencyKey) {
             /** @var Auction $auction */
             $auction = Auction::whereKey($auction->id)->lockForUpdate()->firstOrFail();
@@ -140,6 +143,7 @@ class BiddingService
             ]);
 
             $this->refreshTotals($auction, $lot);
+            $this->extendAfterBid($auction, $slot, $user);
 
             AuditLogger::write('BID_ACCEPTED', 'bid', (string) $bid->id, [
                 'auction_id' => $auction->id, 'slot_id' => $slot->id,
@@ -154,7 +158,7 @@ class BiddingService
             broadcast(new BidPlaced($bid->fresh(['auction', 'lot'])))->toOthers();
 
             // A losing proxy bid may now want to respond.
-            $this->runProxies($auction, $lot, $bid);
+            $this->runProxies($auction, $lot, $bid, $slot);
 
             return $bid;
         });
@@ -192,7 +196,40 @@ class BiddingService
      * to that bid in turn, which keeps the ledger readable and avoids a loop
      * inside the transaction.
      */
-    private function runProxies(Auction $auction, ?Lot $lot, Bid $triggering): void
+    private function extendAfterBid(Auction $auction, AuctionSlot $slot, ?User $user): void
+    {
+        $minutes = (int) $auction->frozenConfig('bid_extension_minutes', 0);
+        if (! in_array($minutes, [3, 5, 10], true)) {
+            return;
+        }
+
+        $duration = (int) $auction->frozenConfig('maximum_auction_duration_minutes', GeneralSettings::int('maximum_auction_duration_minutes', 120));
+        $hardEnd = $auction->actual_started_at
+            ? $auction->hardDeadline()
+            : ($auction->schedule_end ?? $auction->schedule_start?->copy()->addMinutes($duration) ?? now()->addMinutes($duration));
+        $oldEnd = $slot->ends_at;
+        $newEnd = $oldEnd->copy()->addMinutes($minutes);
+        if ($newEnd->gt($hardEnd)) {
+            $newEnd = $hardEnd;
+        }
+        if ($newEnd->lte($oldEnd)) {
+            return;
+        }
+        $cutoffGap = abs($oldEnd->diffInMilliseconds($slot->cutoff_at));
+        $slot->update(['ends_at' => $newEnd, 'cutoff_at' => $newEnd->copy()->subMilliseconds($cutoffGap)]);
+        if ($auction->schedule_end) {
+            $end = $auction->schedule_end->copy()->addMinutes($minutes);
+            $auction->update(['schedule_end' => $end->gt($hardEnd) ? $hardEnd : $end]);
+        }
+        $auction->extensions()->create([
+            'user_id' => $user?->id,
+            'minutes' => (int) ceil($oldEnd->diffInSeconds($newEnd) / 60),
+            'reason' => 'Automatic extension after accepted bid',
+        ]);
+        broadcast(new \App\Events\AuctionStateChanged($auction->fresh(), 'bid_extension'));
+    }
+
+    private function runProxies(Auction $auction, ?Lot $lot, Bid $triggering, AuctionSlot $slot): void
     {
         $increment = (float) $auction->bid_increment ?: 0.0;
         $current = $this->currentPrice($auction, $lot);
@@ -231,6 +268,7 @@ class BiddingService
             ]);
 
             $this->refreshTotals($auction, $lot);
+            $this->extendAfterBid($auction, $slot, $proxy->user_id ? User::find($proxy->user_id) : null);
             $this->notifications->outbid($triggering, $auction, $target);
             broadcast(new BidPlaced($bid->fresh(['auction', 'lot'])));
 
@@ -293,7 +331,7 @@ class BiddingService
         // predate actual_started_at, so keep their persisted schedule_end rather
         // than retroactively expiring them from an inferred historical timestamp.
         $hardEnd = $auction->actual_started_at
-            ? $auction->actual_started_at->copy()->addMinutes($hardDuration)
+            ? $auction->hardDeadline()
             : ($auction->schedule_end ?? $auction->schedule_start?->copy()->addMinutes($hardDuration));
         if ($hardEnd && $auction->schedule_end && $hardEnd->gt($auction->schedule_end)) {
             $hardEnd = $auction->schedule_end->copy();
