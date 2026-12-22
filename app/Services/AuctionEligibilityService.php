@@ -64,15 +64,15 @@ final class AuctionEligibilityService
     {
         $config = $auction->configSnapshot?->config ?? [];
         if (($config['emd_required'] ?? true) === false) {
-            return (int) $auction->termsAcceptances()
+            $users = $auction->termsAcceptances()
                 ->where('terms_version_id', $auction->current_terms_version_id)
-                ->distinct('user_id')
-                ->count('user_id');
+                ->pluck('user_id');
+            $vendors = Vendor::whereIn('user_id', $users)->get();
+        } else {
+            $vendors = Vendor::whereIn('id', EmdTransaction::where('auction_id', $auction->id)
+                ->where('status', 'locked')->select('vendor_id'))->get();
         }
-
-        return (int) EmdTransaction::where('auction_id', $auction->id)
-            ->where('status', 'locked')
-            ->distinct('vendor_id')
-            ->count('vendor_id');
+        return $vendors->filter(fn (Vendor $vendor) => $vendor->user?->role === 'buyer'
+            && $this->eligible($auction, $vendor))->count();
     }
 }

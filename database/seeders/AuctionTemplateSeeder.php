@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\AuctionTemplate;
+use App\Models\Category;
 use Illuminate\Database\Seeder;
 
 class AuctionTemplateSeeder extends Seeder
@@ -22,7 +23,7 @@ class AuctionTemplateSeeder extends Seeder
             [
                 'template_code' => 'FERROUS_V1',
                 'name' => 'Ferrous Scrap Template',
-                'category_id' => 1,
+                'category_slug' => 'ferrous',
                 'direction' => 'both',
                 'schema_definition' => ['columns' => array_merge([
                     ['key' => 'item_name', 'label' => 'Material Name', 'type' => 'string', 'required' => true, 'example' => 'MS Scrap Heavy Melting'],
@@ -34,7 +35,7 @@ class AuctionTemplateSeeder extends Seeder
             [
                 'template_code' => 'NON_FERROUS_V1',
                 'name' => 'Non-Ferrous Scrap Template',
-                'category_id' => 2,
+                'category_slug' => 'non-ferrous',
                 'direction' => 'both',
                 'schema_definition' => ['columns' => array_merge([
                     ['key' => 'item_name', 'label' => 'Material Name', 'type' => 'string', 'required' => true, 'example' => 'Copper Wire Scrap'],
@@ -47,7 +48,7 @@ class AuctionTemplateSeeder extends Seeder
             [
                 'template_code' => 'EWASTE_V1',
                 'name' => 'E-Waste Auction Template',
-                'category_id' => 4,
+                'category_slug' => 'e-waste',
                 'direction' => 'both',
                 'schema_definition' => ['columns' => array_merge([
                     ['key' => 'item_name', 'label' => 'Asset / Product Name', 'type' => 'string', 'required' => true, 'example' => 'Laptop'],
@@ -62,7 +63,7 @@ class AuctionTemplateSeeder extends Seeder
             [
                 'template_code' => 'PAPER_V1',
                 'name' => 'Paper Scrap Template',
-                'category_id' => 10,
+                'category_slug' => 'paper',
                 'direction' => 'both',
                 'schema_definition' => ['columns' => array_merge([
                     ['key' => 'item_name', 'label' => 'Paper Type', 'type' => 'string', 'required' => true, 'example' => 'White Office Paper'],
@@ -74,7 +75,7 @@ class AuctionTemplateSeeder extends Seeder
             [
                 'template_code' => 'PLASTIC_V1',
                 'name' => 'Plastic Scrap Template',
-                'category_id' => 11,
+                'category_slug' => 'plastic',
                 'direction' => 'both',
                 'schema_definition' => ['columns' => array_merge([
                     ['key' => 'item_name', 'label' => 'Plastic Type', 'type' => 'string', 'required' => true, 'example' => 'HDPE Drums'],
@@ -87,7 +88,7 @@ class AuctionTemplateSeeder extends Seeder
             [
                 'template_code' => 'RUBBER_V1',
                 'name' => 'Rubber Scrap Template',
-                'category_id' => 12,
+                'category_slug' => 'rubber',
                 'direction' => 'both',
                 'schema_definition' => ['columns' => array_merge([
                     ['key' => 'item_name', 'label' => 'Rubber Type', 'type' => 'string', 'required' => true, 'example' => 'Used Tyres'],
@@ -99,7 +100,7 @@ class AuctionTemplateSeeder extends Seeder
             [
                 'template_code' => 'OTHER_V1',
                 'name' => 'General Auction Template',
-                'category_id' => 13,
+                'category_slug' => 'other',
                 'direction' => 'both',
                 'schema_definition' => ['columns' => array_merge([
                     ['key' => 'item_name', 'label' => 'Item Name', 'type' => 'string', 'required' => true, 'example' => 'Mixed Scrap Lot'],
@@ -111,6 +112,9 @@ class AuctionTemplateSeeder extends Seeder
         ];
 
         foreach ($templates as $tpl) {
+            $tpl['category_id'] = Category::where('slug', $tpl['category_slug'])
+                ->whereNull('parent_id')->firstOrFail()->id;
+            unset($tpl['category_slug']);
             AuctionTemplate::updateOrCreate(
                 ['template_code' => $tpl['template_code'], 'version' => '1.0'],
                 array_merge($tpl, [

@@ -32,6 +32,7 @@ class BiddingService
         return DB::transaction(function () use ($auction, $vendor, $user, $amount, $lotId, $ip, $isProxy, $idempotencyKey) {
             /** @var Auction $auction */
             $auction = Auction::whereKey($auction->id)->lockForUpdate()->firstOrFail();
+            abort_unless($auction->status === 'live', 422, 'Bidding has ended or is paused for this auction.');
 
             if ($idempotencyKey) {
                 $existing = Bid::where('auction_id', $auction->id)

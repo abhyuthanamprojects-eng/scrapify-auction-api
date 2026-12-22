@@ -113,6 +113,11 @@ class Auction extends Model
         return $this->hasMany(EmdTransaction::class);
     }
 
+    public function vendorInvitations(): HasMany
+    {
+        return $this->hasMany(VendorInvitation::class);
+    }
+
     public function result(): \Illuminate\Database\Eloquent\Relations\HasOne
     {
         return $this->hasOne(AuctionResult::class);
@@ -121,7 +126,12 @@ class Auction extends Model
     /** Auctions any unauthenticated visitor may see. */
     public function scopePublic(Builder $q): Builder
     {
-        return $q->whereIn('status', ['published', 'live', 'closed']);
+        return $q->where(function (Builder $visible) {
+            $visible->whereIn('status', ['published', 'live', 'extended', 'paused', 'closed'])
+                ->orWhere(function (Builder $readiness) {
+                    $readiness->where('status', 'pending_readiness')->whereNotNull('published_at');
+                });
+        });
     }
 
     public function isLotWise(): bool

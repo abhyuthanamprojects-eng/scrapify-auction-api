@@ -15,7 +15,7 @@ class ReconcileAuctionSchedules extends Command
     {
         $now = now();
         $query = Auction::query()
-            ->whereIn('status', ['approved', 'published', 'live', 'extended', 'paused'])
+            ->whereIn('status', ['approved', 'published', 'pending_readiness', 'needs_action', 'live', 'extended', 'paused'])
             ->where(function ($q) use ($now) {
                 $q->whereNotNull('schedule_end')->where('schedule_end', '<=', $now)
                     ->orWhere(fn ($due) => $due->whereNotNull('schedule_start')->where('schedule_start', '<=', $now));

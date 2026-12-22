@@ -15,6 +15,7 @@ class TokenResource extends JsonResource
             'id' => $this->code,
             'token' => $this->token,
             'auction_id' => $this->whenLoaded('auction', fn () => $this->auction?->code),
+            'auction_code' => $this->auction_id ? $this->auction?->code : null,
             'type' => $this->type,
             'status' => $this->effectiveStatus(),
             'expires_at' => $this->expires_at?->toIso8601String(),
