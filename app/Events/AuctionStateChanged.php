@@ -44,6 +44,8 @@ class AuctionStateChanged implements ShouldBroadcast, ShouldDispatchAfterCommit
                 'bidders_count' => $this->auction->bidders_count,
                 'schedule_start' => $this->auction->schedule_start?->toIso8601String(),
                 'schedule_end' => $this->auction->schedule_end?->toIso8601String(),
+                'pause_message' => $this->auction->pause_message,
+                'resume_at' => $this->auction->resume_at?->toIso8601String(),
                 'final_price' => $this->auction->final_price ? (float) $this->auction->final_price : null,
                 'winner_name' => $this->auction->winner_name,
             ],

@@ -87,9 +87,13 @@ class AuctionResource extends JsonResource
                 'continuation_slot_minutes',
                 GeneralSettings::int('continuation_slot_minutes', 2),
             ),
+            'bid_extension_minutes' => $this->frozenConfig('bid_extension_minutes', data_get($this->config_draft, 'bid_extension_minutes')),
             'current_highest_inr' => $this->current_highest !== null ? (float) $this->current_highest : null,
             'bidders' => $this->bidders_count,
             'status' => $effectiveStatus,
+            'pause_message' => $this->pause_message,
+            'paused_at' => $this->paused_at?->toIso8601String(),
+            'resume_at' => $this->resume_at?->toIso8601String(),
             'submitted_by' => $this->submitted_by_name,
             'owner_user_id' => $this->submitted_by,
             'seller_workspace_access' => (bool) ($user && $user->hasRole('seller') && (

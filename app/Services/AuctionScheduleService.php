@@ -32,9 +32,16 @@ final class AuctionScheduleService
                 return [$locked, $originalStatus];
             }
 
+            if ($locked->status === 'paused') {
+                if (! $locked->resume_at || ! $locked->paused_at || $now->lt($locked->resume_at)) {
+                    return [$locked, $originalStatus];
+                }
+                $locked = app(AuctionPauseService::class)->resumeLocked($locked, $locked->resume_at);
+            }
+
             $effectiveEnd = $locked->schedule_end;
             if ($locked->actual_started_at) {
-                $hardEnd = $locked->actual_started_at->copy()->addMinutes((int) $locked->frozenConfig('maximum_auction_duration_minutes', GeneralSettings::int('maximum_auction_duration_minutes', 120)));
+                $hardEnd = $locked->hardDeadline();
                 $effectiveEnd = $effectiveEnd && $effectiveEnd->lessThan($hardEnd) ? $effectiveEnd : $hardEnd;
             }
             if ($effectiveEnd && $now->greaterThanOrEqualTo($effectiveEnd)) {
@@ -112,11 +119,12 @@ final class AuctionScheduleService
         if (! in_array($status, self::SCHEDULED_STATUSES, true)) {
             return $status;
         }
+        if ($status === 'paused') return 'paused';
 
         $now = $clock ?? now();
         $end = $auction->schedule_end;
         if ($auction->actual_started_at) {
-            $hardEnd = $auction->actual_started_at->copy()->addMinutes((int) $auction->frozenConfig('maximum_auction_duration_minutes', GeneralSettings::int('maximum_auction_duration_minutes', 120)));
+            $hardEnd = $auction->hardDeadline();
             $end = $end && $end->lessThan($hardEnd) ? $end : $hardEnd;
         }
         if ($end && $now->greaterThanOrEqualTo($end)) {

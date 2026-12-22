@@ -55,6 +55,20 @@ class AuctionConfigurationSnapshotTest extends TestCase
         ])->assertStatus(422);
     }
 
+    public function test_bid_extension_is_validated_and_final_after_submission(): void
+    {
+        $admin = User::factory()->create(['role' => 'operations', 'status' => 'active']);
+        $auction = Auction::create(['title' => 'Timing config', 'company' => 'Scrapify', 'status' => 'draft']);
+        Sanctum::actingAs($admin);
+        $url = "/api/v1/auctions/{$auction->code}/configuration";
+        $this->patchJson($url, ['bid_extension_minutes' => 4])->assertStatus(422);
+        $this->patchJson($url, ['bid_extension_minutes' => 5])->assertOk();
+        $auction->update(['submission_version' => 1, 'status' => 'sent_back']);
+        $this->patchJson($url, ['bid_extension_minutes' => 5])->assertOk();
+        $this->patchJson($url, ['bid_extension_minutes' => 10])->assertStatus(422);
+        $this->assertSame(5, (int) $auction->fresh()->config_draft['bid_extension_minutes']);
+    }
+
     public function test_readiness_reports_missing_locked_participants(): void
     {
         $auction = Auction::create(['title' => 'Readiness', 'company' => 'Scrapify', 'status' => 'published']);

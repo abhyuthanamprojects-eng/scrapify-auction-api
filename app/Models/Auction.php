@@ -21,6 +21,9 @@ class Auction extends Model
         'schedule_end' => 'datetime',
         'published_at' => 'datetime',
         'actual_started_at' => 'datetime',
+        'paused_at' => 'datetime',
+        'resume_at' => 'datetime',
+        'paused_seconds' => 'integer',
         'closed_at' => 'datetime',
         'approved_at' => 'datetime',
         'publish_channels' => 'array',
@@ -217,6 +220,16 @@ class Auction extends Model
     public function frozenConfig(string $key, mixed $fallback = null): mixed
     {
         return data_get($this->configSnapshot?->config, $key, $fallback);
+    }
+
+    public function hardDeadline(): ?\Illuminate\Support\Carbon
+    {
+        if (! $this->actual_started_at) {
+            return $this->schedule_end ?? $this->schedule_start?->copy()->addMinutes((int) $this->frozenConfig('maximum_auction_duration_minutes', \App\Services\GeneralSettings::int('maximum_auction_duration_minutes', 120)));
+        }
+        return $this->actual_started_at->copy()
+            ->addMinutes((int) $this->frozenConfig('maximum_auction_duration_minutes', \App\Services\GeneralSettings::int('maximum_auction_duration_minutes', 120)))
+            ->addSeconds((int) $this->paused_seconds);
     }
 
     /** The user account behind the winning vendor, for order ownership. */
