@@ -7,12 +7,33 @@ use App\Models\Organization;
 use App\Models\Order;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Models\VendorInvitation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class SellerWorkspaceScopeTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_invited_auctions_are_scoped_to_the_verified_recipient(): void
+    {
+        $seller = User::factory()->create(['role' => 'seller', 'status' => 'active']);
+        $buyer = User::factory()->create(['role' => 'buyer', 'status' => 'active', 'email_verified_at' => now()]);
+        $other = User::factory()->create(['role' => 'buyer', 'status' => 'active']);
+        foreach (['INVITED', 'OTHER', 'EXPIRED', 'DRAFT'] as $code) {
+            $auction = Auction::create(['code' => $code, 'title' => $code, 'company' => 'Company',
+                'status' => $code === 'DRAFT' ? 'draft' : 'published', 'submitted_by' => $seller->id]);
+            VendorInvitation::create(['auction_id' => $auction->id, 'invited_by' => $seller->id,
+                'email' => $code === 'OTHER' ? $other->email : $buyer->email,
+                'token' => hash('sha256', $code), 'status' => 'pending',
+                'expires_at' => $code === 'EXPIRED' ? now()->subDay() : now()->addDay()]);
+        }
+        $this->actingAs($buyer)->getJson('/api/v1/auctions?invited=true')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.code', 'INVITED')
+            ->assertJsonPath('data.0.is_invited', true);
+        $this->actingAs($other)->getJson('/api/v1/auctions?invited=true')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.code', 'OTHER');
+    }
 
     public function test_seller_sees_owned_and_organisation_events_without_other_organisations(): void
     {
@@ -27,7 +48,8 @@ class SellerWorkspaceScopeTest extends TestCase
         $this->actingAs($seller->fresh())->getJson('/api/v1/my-auctions')->assertOk()
             ->assertJsonCount(2, 'data')->assertJsonFragment(['code' => 'OWN'])
             ->assertJsonFragment(['code' => 'ORG'])->assertJsonMissing(['code' => 'OTHER']);
-        $this->getJson('/api/v1/auctions/ORG')->assertOk();
+        $this->getJson('/api/v1/auctions/OWN')->assertOk()->assertJsonPath('data.seller_workspace_access', true);
+        $this->getJson('/api/v1/auctions/ORG')->assertOk()->assertJsonPath('data.seller_workspace_access', true);
         $this->getJson('/api/v1/auctions/OTHER')->assertNotFound();
         $this->patchJson('/api/v1/auctions/ORG', ['title' => 'Changed'])->assertForbidden();
     }
@@ -40,6 +62,26 @@ class SellerWorkspaceScopeTest extends TestCase
             Auction::create(['code' => 'A'.$index, 'title' => 'Event', 'company' => 'Company', 'status' => 'draft', 'submitted_by' => $owner->id]);
         }
         $this->actingAs($seller)->getJson('/api/v1/my-auctions')->assertOk()->assertJsonCount(1, 'data')->assertJsonFragment(['code' => 'A0']);
+    }
+
+    public function test_published_and_extended_events_are_visible_to_buyers_across_clients(): void
+    {
+        $seller = User::factory()->create(['role' => 'seller', 'status' => 'active']);
+        $buyer = User::factory()->create(['role' => 'buyer', 'status' => 'active']);
+        foreach (['draft', 'published', 'live', 'extended', 'paused'] as $status) {
+            Auction::create(['code' => 'SYNC-'.$status, 'title' => 'Sync event', 'company' => 'Company',
+                'status' => $status, 'submitted_by' => $seller->id]);
+        }
+
+        $this->actingAs($seller)->getJson('/api/v1/my-auctions')->assertOk()->assertJsonCount(5, 'data');
+        $this->actingAs($buyer)->getJson('/api/v1/auctions?per_page=100')->assertOk()
+            ->assertJsonCount(4, 'data')->assertJsonMissing(['code' => 'SYNC-draft'])
+            ->assertJsonFragment(['code' => 'SYNC-published'])
+            ->assertJsonFragment(['code' => 'SYNC-extended'])
+            ->assertJsonFragment(['code' => 'SYNC-paused']);
+        $this->getJson('/api/v1/auctions?segment=live&per_page=100')->assertOk()
+            ->assertJsonCount(3, 'data')->assertJsonMissing(['code' => 'SYNC-published']);
+        $this->getJson('/api/v1/auctions/SYNC-draft')->assertNotFound();
     }
 
     public function test_seller_order_metrics_are_scoped_to_their_auction_organisation(): void

@@ -95,6 +95,10 @@ Route::prefix('v1')->group(function () {
     /* ------------------------------------------------------- authenticated */
     Route::middleware('auth:sanctum')->group(function () {
 
+        Route::post('broadcasting/auth', function (\Illuminate\Http\Request $request) {
+            return \Illuminate\Support\Facades\Broadcast::auth($request);
+        });
+
         Route::middleware('token.context:public')->group(function () {
             Route::get('auth/me', [AuthController::class, 'me']);
             Route::post('auth/logout', [AuthController::class, 'logout']);

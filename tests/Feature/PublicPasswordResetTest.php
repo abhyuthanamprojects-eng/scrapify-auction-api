@@ -18,10 +18,10 @@ class PublicPasswordResetTest extends TestCase
         $user = User::factory()->create(['role' => 'seller', 'status' => 'active']);
         $user->createToken('test');
         $token = null;
-        Mail::shouldReceive('raw')->once()->withArgs(function ($body) use (&$token) {
-            preg_match('/reset_token=([a-f0-9]{64})/', $body, $matches);
+        Mail::shouldReceive('send')->once()->withArgs(function ($views, $data) use (&$token) {
+            preg_match('/reset_token=([a-f0-9]{64})/', $data['link'], $matches);
             $token = $matches[1] ?? null;
-            return $token !== null;
+            return $token !== null && isset($views['html'], $views['text']);
         });
 
         $known = $this->postJson('/api/v1/auth/forgot-password', ['email' => $user->email])->assertOk();

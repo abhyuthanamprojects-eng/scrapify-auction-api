@@ -23,6 +23,7 @@ class AuctionConfigurationSnapshotTest extends TestCase
         $auction = Auction::create([
             'title' => 'Configurable auction', 'company' => 'Scrapify', 'status' => 'approved',
             'direction' => 'forward', 'bid_increment' => 1000, 'starting_price' => 50000,
+            'reserve_na' => true, 'schedule_start' => now()->addHour(), 'schedule_end' => now()->addHours(2),
         ]);
         Sanctum::actingAs($admin);
 
@@ -79,6 +80,12 @@ class AuctionConfigurationSnapshotTest extends TestCase
         ]);
         $auction->update(['config_snapshot_id' => $snapshot->id, 'current_terms_version_id' => $version->id]);
         foreach ($buyers as $buyer) {
+            $vendor = Vendor::create(['user_id' => $buyer->id, 'company_name' => 'QA '.$buyer->id,
+                'contact_name' => 'QA buyer', 'email' => $buyer->email, 'phone' => '9999999999', 'status' => 'approved']);
+            $buyer->update(['vendor_id' => $vendor->id]);
+            \App\Models\BusinessVerification::create(['user_id' => $buyer->id, 'vendor_id' => $vendor->id,
+                'role_type' => 'buyer', 'gstin_status' => 'GSTIN_VERIFIED',
+                'bank_verification_status' => 'BANK_VERIFIED', 'overall_kyb_status' => 'VERIFIED']);
             $auction->termsAcceptances()->create([
                 'user_id' => $buyer->id, 'terms_version_id' => $version->id, 'accepted_at' => now(),
             ]);

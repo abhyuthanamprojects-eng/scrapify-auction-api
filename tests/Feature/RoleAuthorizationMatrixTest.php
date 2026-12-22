@@ -52,6 +52,7 @@ class RoleAuthorizationMatrixTest extends TestCase
             'quantity' => '10',
             'uom' => 'MT',
             'schedule_start' => now()->addDay()->toISOString(),
+            'schedule_end' => now()->addDay()->addHour()->toISOString(),
         ])->assertCreated()
             ->assertJsonPath('data.status', 'draft');
     }
