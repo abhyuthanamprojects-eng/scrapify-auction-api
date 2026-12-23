@@ -88,6 +88,7 @@ final class BusinessVerificationService
             'overall_kyb_status' => $verification->overall_kyb_status,
             'last_error_code' => $verification->last_error_code,
             'staging_manual_available' => KybAccess::stagingAllowed($verification),
+            'gst_manual_approval_available' => $this->manualGstinAvailable($verification),
             'gst_retry_available' => $verification->gstin_status === 'GSTIN_PENDING' && filled($verification->gstin),
             'review_reason' => $verification->review_reason,
             'rejection_reason' => $verification->rejection_reason,
@@ -105,6 +106,8 @@ final class BusinessVerificationService
         }
 
         $verification = $this->forUser($user);
+        if ($verification->gstin === $gstin && KybAccess::gstVerified($verification)
+            && $verification->gstin_status === 'GSTIN_MANUALLY_VERIFIED') return $verification;
         $provider = $this->resolver->for('GSTIN');
         $providerKey = strtoupper($provider->key());
         if ($verification->gstin === $gstin
@@ -116,7 +119,7 @@ final class BusinessVerificationService
 
         if (! GeneralSettings::bool('kyb_allow_multiple_gstin_users', false)
             && BusinessVerification::where('gstin', $gstin)->where('user_id', '!=', $user->id)
-                ->whereIn('gstin_status', ['GSTIN_VERIFIED', 'VERIFIED', 'REVIEW_REQUIRED'])->exists()) {
+                ->whereIn('gstin_status', ['GSTIN_VERIFIED', 'GSTIN_MANUALLY_VERIFIED', 'VERIFIED', 'REVIEW_REQUIRED'])->exists()) {
             $verification->update(['gstin' => $gstin, 'gstin_status' => 'GSTIN_ALREADY_REGISTERED', 'overall_kyb_status' => 'REVIEW_REQUIRED', 'last_error_code' => 'GSTIN_ALREADY_REGISTERED']);
             AuditLogger::write('GSTIN_ALREADY_REGISTERED', 'business_verification', (string) $verification->id, ['user_id' => $user->id]);
             throw ValidationException::withMessages(['gstin' => 'This GSTIN is already associated with another account and requires Admin review.']);
@@ -124,7 +127,18 @@ final class BusinessVerificationService
 
         // Keep the attempted identifier even when the provider is down. A
         // later manual-review request must be tied to this exact GSTIN.
-        $verification->update(['gstin' => $gstin]);
+        if ($verification->gstin !== $gstin) {
+            $verification->update([
+                'gstin' => $gstin, 'gstin_status' => 'GSTIN_PENDING', 'gstin_provider' => null,
+                'gstin_reference_id' => null, 'gstin_verified_at' => null,
+                'legal_business_name' => null, 'trade_business_name' => null,
+                'constitution_of_business' => null, 'entity_type' => null, 'taxpayer_type' => null,
+                'gst_registration_status' => null, 'gst_registration_date' => null,
+                'gst_registered_address' => null, 'business_activities' => null,
+                'overall_kyb_status' => 'GSTIN_PENDING',
+            ]);
+            $this->syncVendor($verification->fresh());
+        }
         $hash = hash('sha256', 'GSTIN|'.$providerKey.'|'.$gstin.'|'.($businessName ?? ''));
         $request = $this->providerRequest($user, $verification, 'GSTIN', $providerKey, $hash);
         if ($request->status === 'completed' && $request->normalized_response) {
@@ -250,6 +264,52 @@ final class BusinessVerificationService
         }
     }
 
+    public function manualGstinAvailable(BusinessVerification $verification): bool
+    {
+        if (! GeneralSettings::bool('kyb_allow_admin_override', true)
+            || $verification->role_type !== 'seller' || ! $verification->gstin
+            || ! in_array($verification->gstin_status, ['GSTIN_PENDING', 'GSTIN_REVIEW_REQUIRED'], true)) return false;
+        $latest = $verification->providerRequests()->where('verification_type', 'GSTIN')->latest('id')->first();
+        if (! $latest || $latest->status !== 'failed') return false;
+        // The failed request must belong to this exact GSTIN.
+        $names = ['', (string) $verification->vendor?->company_name];
+        $matches = false;
+        foreach ($names as $name) {
+            $hash = hash('sha256', 'GSTIN|'.strtoupper($latest->provider).'|'.$verification->gstin.'|'.$name);
+            if (hash_equals((string) $latest->request_hash, $hash)) $matches = true;
+        }
+        return $matches && in_array($latest->error_code, [
+            'PROVIDER_AUTH_FAILED', 'PROVIDER_NOT_CONFIGURED', 'PROVIDER_TIMEOUT',
+            'PROVIDER_UNAVAILABLE', 'RATE_LIMITED', 'PROVIDER_TEMPORARY_ERROR',
+        ], true);
+    }
+
+    public function approveGstinManually(BusinessVerification $verification, User $admin, string $gstin, string $reason, string $evidence): BusinessVerification
+    {
+        abort_unless(GeneralSettings::bool('kyb_allow_admin_override', true), 403, 'Admin KYB override is disabled.');
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($verification, $admin, $gstin, $reason, $evidence) {
+            $record = BusinessVerification::lockForUpdate()->findOrFail($verification->id);
+            abort_unless($record->gstin === strtoupper(trim($gstin)) && $this->manualGstinAvailable($record), 422, 'Manual approval requires the same seller GSTIN and a failed provider request.');
+            abort_if(trim($reason) === '' || trim($evidence) === '', 422, 'Review reason and evidence reference are required.');
+            if (! GeneralSettings::bool('kyb_allow_multiple_gstin_users', false)) {
+                abort_if(BusinessVerification::where('gstin', $record->gstin)->where('id', '!=', $record->id)
+                    ->whereIn('gstin_status', ['GSTIN_VERIFIED', 'GSTIN_MANUALLY_VERIFIED', 'VERIFIED'])->exists(), 422, 'GSTIN is already verified for another account.');
+            }
+            $previous = $record->gstin_status;
+            $record->update([
+                'gstin_status' => 'GSTIN_MANUALLY_VERIFIED', 'gstin_provider' => 'ADMIN_MANUAL',
+                'gstin_reference_id' => $evidence, 'gstin_verified_at' => now(),
+                'last_error_code' => null, 'review_reason' => $reason,
+            ]);
+            $this->decide($record->fresh());
+            AuditLogger::writeFor($admin, 'GST_MANUALLY_APPROVED', 'business_verification', (string) $record->id, [
+                'reason' => $reason, 'evidence_reference' => $evidence, 'previous_status' => $previous,
+                'new_status' => 'GSTIN_MANUALLY_VERIFIED',
+            ]);
+            return $record->fresh();
+        });
+    }
+
     public function approve(BusinessVerification $verification, User $admin, string $reason, bool $stagingManual = false): BusinessVerification
     {
         abort_unless(GeneralSettings::bool('kyb_allow_admin_override', true), 403, 'Admin KYB override is disabled.');
@@ -257,7 +317,7 @@ final class BusinessVerificationService
         if ($stagingManual) {
             abort_unless(KybAccess::stagingAllowed($verification), 403, 'Staging approval is unavailable for this account.');
         } else {
-            abort_unless($verification->gstin_status === 'GSTIN_VERIFIED' && $verification->bank_verification_status === 'BANK_VERIFIED',
+            abort_unless(KybAccess::gstVerified($verification) && $verification->bank_verification_status === 'BANK_VERIFIED',
                 422, 'GST and bank verification must be completed by their providers before approval.');
         }
         $previous = $verification->overall_kyb_status;
@@ -290,7 +350,7 @@ final class BusinessVerificationService
         if (! $vendor) return;
         $updates = ['gst_number' => $verification->gstin];
         $updates['gst_status'] = match ($verification->gstin_status) {
-            'GSTIN_VERIFIED' => 'valid', 'GSTIN_FAILED', 'GSTIN_ALREADY_REGISTERED' => 'invalid',
+            'GSTIN_VERIFIED', 'GSTIN_MANUALLY_VERIFIED' => 'valid', 'GSTIN_FAILED', 'GSTIN_ALREADY_REGISTERED' => 'invalid',
             'GSTIN_REVIEW_REQUIRED' => 'manual_review', default => 'not_checked',
         };
         $updates['bank_status'] = match ($verification->bank_verification_status) {
@@ -400,7 +460,7 @@ final class BusinessVerificationService
     private function decide(BusinessVerification $verification): void
     {
         if ($verification->gstin_status === 'GSTIN_FAILED' || $verification->bank_verification_status === 'BANK_FAILED') $status = 'REJECTED';
-        elseif ($verification->gstin_status !== 'GSTIN_VERIFIED') $status = 'GSTIN_PENDING';
+        elseif (! KybAccess::gstVerified($verification)) $status = 'GSTIN_PENDING';
         elseif ($verification->bank_verification_status !== 'BANK_VERIFIED') $status = 'BANK_PENDING';
         elseif (! GeneralSettings::bool('business_bank_name_match_required', true)) $status = 'VERIFIED';
         elseif ((float) $verification->bank_name_match_score >= GeneralSettings::int('kyb_auto_approve_match_score', 85)) $status = 'VERIFIED';

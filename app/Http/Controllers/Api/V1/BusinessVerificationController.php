@@ -145,6 +145,19 @@ class BusinessVerificationController extends Controller
         }
     }
 
+    public function approveGstinManually(Request $request, int $id, BusinessVerificationService $service): JsonResponse
+    {
+        $data = $request->validate([
+            'gstin' => ['required', 'string', 'size:15'],
+            'reason' => ['required', 'string', 'min:8', 'max:2000'],
+            'evidence_reference' => ['required', 'string', 'min:8', 'max:200'],
+            'review_confirmed' => ['required', 'accepted'],
+        ]);
+        $record = BusinessVerification::findOrFail($id);
+        $result = $service->approveGstinManually($record, $request->user(), $data['gstin'], $data['reason'], $data['evidence_reference']);
+        return response()->json(['success' => true, 'data' => $service->present($result)]);
+    }
+
     public function approve(Request $request, int $id, BusinessVerificationService $service): JsonResponse
     {
         $data = $request->validate(['reason' => ['required', 'string', 'min:8', 'max:2000'], 'staging_manual' => ['sometimes', 'boolean']]);
