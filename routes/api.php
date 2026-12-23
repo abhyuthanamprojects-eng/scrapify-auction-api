@@ -180,9 +180,11 @@ Route::prefix('v1')->group(function () {
 
         /* auction terms acceptance */
         Route::post('auctions/{code}/terms/accept', [AuctionController::class, 'acceptTerms'])->middleware('token.context:public');
+        Route::get('auctions/{code}/rfq-submissions', [AuctionController::class, 'rfqSubmissions']);
+        Route::get('auctions/{code}/rfq-submissions/{submissionId}/download', [AuctionController::class, 'downloadRfq']);
         Route::post('auctions/{code}/rfq-submissions', [AuctionController::class, 'submitRfq'])->middleware(['token.context:public', 'kyc.verified']);
-        Route::post('auctions/{code}/rfq-submissions/{submissionId}/review', [AuctionController::class, 'reviewRfq'])->middleware('permission:auctions.approve');
-        Route::post('auctions/{code}/rfq/benchmark/finalize', [AuctionController::class, 'finalizeRfqBenchmark'])->middleware('permission:auctions.approve');
+        Route::post('auctions/{code}/rfq-submissions/{submissionId}/review', [AuctionController::class, 'reviewRfq'])->middleware(['token.context:admin', 'permission:auctions.approve']);
+        Route::post('auctions/{code}/rfq/benchmark/finalize', [AuctionController::class, 'finalizeRfqBenchmark'])->middleware(['token.context:admin', 'permission:auctions.approve']);
         Route::post('auctions/{code}/rfq/discovery', [AuctionController::class, 'createDiscoveryRound'])->middleware('permission:auctions.approve');
         Route::post('auctions/{code}/rfq/discovery/{roundId}/start', [AuctionController::class, 'startDiscoveryRound'])->middleware('permission:auctions.approve');
         Route::post('auctions/{code}/rfq/discovery/{roundId}/submit', [AuctionController::class, 'submitDiscovery'])->middleware(['token.context:public', 'kyc.verified']);
