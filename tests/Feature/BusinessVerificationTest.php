@@ -83,4 +83,32 @@ class BusinessVerificationTest extends TestCase
         $verification->update(['gstin_status' => 'GSTIN_VERIFIED', 'bank_verification_status' => 'BANK_VERIFIED']);
         $this->postJson("/api/v1/admin/kyb/{$verification->id}/approve", ['reason' => 'Reviewed sandbox evidence'])->assertOk()->assertJsonPath('data.overall_kyb_status', 'VERIFIED');
     }
+
+    public function test_admin_can_verify_a_sellers_gstin_with_the_provider(): void
+    {
+        Http::fake([
+            '*test-api.sandbox.co.in/authenticate' => Http::response(['data' => ['access_token' => 'sandbox-token']]),
+            '*test-api.sandbox.co.in/gst/compliance/public/gstin/verify' => Http::response(['transaction_id' => 'sandbox-gst-ref', 'data' => ['data' => ['gstin' => '29AAICP2912R1ZR', 'legalName' => 'ACME TECHNOLOGIES PRIVATE LIMITED', 'status' => 'Active', 'validGstin' => true], 'status_cd' => '1']]),
+        ]);
+        $seller = $this->user('seller');
+        $verification = BusinessVerification::create(['user_id' => $seller->id, 'vendor_id' => $seller->vendor_id, 'role_type' => 'seller', 'overall_kyb_status' => 'GSTIN_PENDING', 'gstin' => '29AAICP2912R1ZR']);
+        $url = "/api/v1/admin/kyb/{$verification->id}/gstin/verify";
+        $payload = ['gstin' => '29AAICP2912R1ZR', 'reason' => 'Reviewed seller registration details'];
+
+        Sanctum::actingAs($seller);
+        $this->postJson($url, $payload)->assertForbidden();
+        Sanctum::actingAs(User::factory()->create(['role' => 'admin', 'status' => 'active']));
+        $this->postJson($url, array_merge($payload, ['gstin' => '27AAICP2912R1ZR']))->assertStatus(422);
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('data.gstin_status', 'GSTIN_VERIFIED');
+        $this->assertDatabaseHas('business_verifications', ['id' => $verification->id, 'gstin_status' => 'GSTIN_VERIFIED']);
+
+        $seller->vendor->update(['status' => 'pending']);
+        $request = \Illuminate\Http\Request::create('/api/v1/auctions/AUC-TEST/submit', 'POST');
+        $request->setUserResolver(fn () => $seller->fresh());
+        $response = app(\App\Http\Middleware\EnsureKycVerified::class)->handle($request, fn () => response('allowed'));
+        $this->assertSame(200, $response->getStatusCode());
+        $seller->vendor->update(['status' => 'suspended']);
+        $response = app(\App\Http\Middleware\EnsureKycVerified::class)->handle($request, fn () => response('allowed'));
+        $this->assertSame(403, $response->getStatusCode());
+    }
 }

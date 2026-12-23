@@ -40,6 +40,19 @@ class EnsureKycVerified
 
         $status = strtolower($vendor->status ?? 'pending');
 
+        // GST verification can leave the vendor pending while bank verification
+        // is outstanding. Sellers may submit an auction at this stage only.
+        if ($user->role === 'seller'
+            && GeneralSettings::bool('seller_kyb_required', true)
+            && $request->is('api/v1/auctions/*/submit')
+            && in_array($status, ['approved', 'pending'], true)) {
+            $kyb = BusinessVerification::where('user_id', $user->id)->first();
+            if ($kyb?->gstin_status === 'GSTIN_VERIFIED') {
+                return $next($request);
+            }
+            return response()->json(['code' => 'GST_VERIFICATION_REQUIRED', 'kyb_status' => $kyb?->overall_kyb_status ?? 'NOT_STARTED', 'gstin_status' => $kyb?->gstin_status ?? 'NOT_STARTED', 'message' => 'GST verification is required before submitting an auction. Please verify your GSTIN.'], 403);
+        }
+
         if ($status === 'approved') {
             if ($user->role === 'seller' && GeneralSettings::bool('seller_kyb_required', true)) {
                 $kyb = BusinessVerification::where('user_id', $user->id)->first();
