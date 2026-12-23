@@ -337,6 +337,20 @@ class LiveAuctionEngineTest extends TestCase
             ->assertJsonPath('data.0.bidder_display_name', $firstVendor->company_name)
             ->assertJsonPath('data.1.is_mine', true);
 
+        $snapshot = AuctionConfigSnapshot::create([
+            'auction_id' => $auction->id, 'version' => 1, 'frozen_at' => now(),
+            'config' => ['bidder_privacy' => true],
+        ]);
+        $auction->update(['config_snapshot_id' => $snapshot->id]);
+        $as($first);
+        $this->getJson("{$base}/bids")->assertOk()
+            ->assertJsonPath('data.0.is_mine', true)
+            ->assertJsonPath('data.1.bidder_display_name', null)
+            ->assertJsonPath('data.1.bidder_alias', 'Bidder 2')
+            ->assertJsonPath('data.1.vendor_name', 'Participant')
+            ->assertJsonPath('data.1.vendor_id', null)
+            ->assertJsonPath('data.2.is_mine', true);
+
         $as($outsider);
         $this->getJson("{$base}/bids")->assertOk()
             ->assertJsonPath('data.0.is_mine', false)

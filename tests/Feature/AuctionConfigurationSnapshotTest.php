@@ -29,7 +29,7 @@ class AuctionConfigurationSnapshotTest extends TestCase
 
         $this->patchJson("/api/v1/auctions/{$auction->code}/configuration", [
             'rfq_mode' => 'HYBRID', 'emd_type' => 'FIXED', 'emd_fixed_amount' => 15000,
-            'minimum_participants' => 2, 'initial_slot_minutes' => 25, 'bid_cutoff_ms' => 500,
+            'minimum_participants' => 2, 'initial_slot_minutes' => 25, 'bid_cutoff_ms' => 500, 'bidder_privacy' => true,
         ])->assertOk();
 
         $this->postJson("/api/v1/auctions/{$auction->code}/publish")->assertOk();
@@ -38,6 +38,7 @@ class AuctionConfigurationSnapshotTest extends TestCase
         $terms = AuctionTermsVersion::where('auction_id', $auction->id)->firstOrFail();
 
         $this->assertSame('HYBRID', $snapshot->config['rfq_mode']);
+        $this->assertTrue($snapshot->config['bidder_privacy']);
         $this->assertSame(15000.0, (float) $snapshot->config['emd_fixed_amount']);
         $this->assertSame($snapshot->id, $terms->rules['config_snapshot_id']);
 
@@ -67,6 +68,20 @@ class AuctionConfigurationSnapshotTest extends TestCase
         $this->patchJson($url, ['bid_extension_minutes' => 5])->assertOk();
         $this->patchJson($url, ['bid_extension_minutes' => 10])->assertStatus(422);
         $this->assertSame(5, (int) $auction->fresh()->config_draft['bid_extension_minutes']);
+    }
+
+    public function test_bidder_privacy_is_validated_and_final_after_submission(): void
+    {
+        $admin = User::factory()->create(['role' => 'operations', 'status' => 'active']);
+        $auction = Auction::create(['title' => 'Privacy config', 'company' => 'Scrapify', 'status' => 'draft']);
+        Sanctum::actingAs($admin);
+        $url = "/api/v1/auctions/{$auction->code}/configuration";
+        $this->patchJson($url, ['bidder_privacy' => 'invalid'])->assertStatus(422);
+        $this->patchJson($url, ['bidder_privacy' => true])->assertOk();
+        $auction->update(['submission_version' => 1, 'status' => 'sent_back']);
+        $this->patchJson($url, ['bidder_privacy' => true])->assertOk();
+        $this->patchJson($url, ['bidder_privacy' => false])->assertStatus(422);
+        $this->assertTrue($auction->fresh()->config_draft['bidder_privacy']);
     }
 
     public function test_readiness_reports_missing_locked_participants(): void

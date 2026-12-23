@@ -87,6 +87,7 @@ class AuctionResource extends JsonResource
                 'continuation_slot_minutes',
                 GeneralSettings::int('continuation_slot_minutes', 2),
             ),
+            'bidder_privacy' => (bool) $this->frozenConfig('bidder_privacy', data_get($this->config_draft, 'bidder_privacy', false)),
             'bid_extension_minutes' => $this->frozenConfig('bid_extension_minutes', data_get($this->config_draft, 'bid_extension_minutes')),
             'current_highest_inr' => $this->current_highest !== null ? (float) $this->current_highest : null,
             'bidders' => $this->bidders_count,

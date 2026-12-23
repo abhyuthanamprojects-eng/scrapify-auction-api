@@ -263,6 +263,7 @@ Route::prefix('v1')->group(function () {
             ->middleware(['token.context:admin', 'permission:auction.live.close_slot']);
         Route::post('auctions/{code}/slots/next', [AuctionController::class, 'createContinuationSlot'])
             ->middleware(['token.context:admin', 'permission:auction.live.next_slot']);
+        Route::post('auctions/{code}/seller-close', [AuctionController::class, 'sellerClose']);
         Route::post('auctions/{code}/close', [AuctionController::class, 'close'])
             ->middleware(['token.context:admin', 'permission:auction.live.force_close']);
         Route::get('auctions/{code}/result', [AuctionController::class, 'result']);

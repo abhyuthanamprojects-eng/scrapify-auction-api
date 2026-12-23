@@ -583,6 +583,7 @@ class AuctionController extends Controller
         abort_unless(in_array($auction->status, ['draft', 'pending_approval', 'sent_back', 'approved'], true), 422, 'Auction configuration is locked after publication.');
         $data = $request->validate([
             'bid_extension_minutes' => ['sometimes', 'integer', 'in:3,5,10'],
+            'bidder_privacy' => ['sometimes', 'boolean'],
             'rfq_required' => ['sometimes', 'boolean'], 'rfq_mode' => ['sometimes', 'in:DOCUMENT,DISCOVERY_ROUND,HYBRID'],
             'rfq_benchmark_strategy' => ['sometimes', 'in:HIGHEST_VALID,LOWEST_VALID,AVERAGE,MEDIAN,DOCUMENT_APPROVED,DISCOVERY_RESULT,ADMIN_APPROVED'],
             'emd_required' => ['sometimes', 'boolean'], 'emd_type' => ['sometimes', 'in:PERCENTAGE,FIXED'],
@@ -599,6 +600,10 @@ class AuctionController extends Controller
         if (array_key_exists('bid_extension_minutes', $data) && $auction->submission_version > 0) {
             abort_unless((int) data_get($auction->config_draft, 'bid_extension_minutes') === (int) $data['bid_extension_minutes'],
                 422, 'Bid extension time is final after submission.');
+        }
+        if (array_key_exists('bidder_privacy', $data) && $auction->submission_version > 0) {
+            abort_unless((bool) data_get($auction->config_draft, 'bidder_privacy', false) === (bool) $data['bidder_privacy'],
+                422, 'Bidder privacy is final after submission.');
         }
         $auction->update(['config_draft' => array_merge($auction->config_draft ?? [], $data)]);
         return new AuctionResource($auction->fresh());
@@ -626,6 +631,7 @@ class AuctionController extends Controller
             'maximum_auction_duration_minutes' => \App\Services\GeneralSettings::int('maximum_auction_duration_minutes', 120),
             'auction_edit_lock_hours' => \App\Services\GeneralSettings::int('auction_edit_lock_hours', 3),
             'bid_increment' => (float) $auction->bid_increment,
+            'bidder_privacy' => false,
             'direction' => $auction->direction,
             'rfq_required' => \App\Services\GeneralSettings::int('rfq_required', 0) === 1,
             'rfq_mode' => \App\Services\GeneralSettings::string('rfq_mode', 'DOCUMENT'),
@@ -658,6 +664,7 @@ class AuctionController extends Controller
                 'direction' => $auction->direction,
                 'bid_increment' => (float) $auction->bid_increment,
                 'bid_extension_minutes' => $config['bid_extension_minutes'] ?? null,
+                'bidder_privacy' => (bool) $config['bidder_privacy'],
                 'schedule_start' => $auction->schedule_start?->toIso8601String(),
                 'schedule_end' => $auction->schedule_end?->toIso8601String(),
                 'payment_terms' => $auction->payment_terms,
@@ -809,17 +816,35 @@ class AuctionController extends Controller
      */
     public function close(Request $request, string $code): AuctionResource
     {
+        return $this->closeAuction($request, $code, false);
+    }
+
+    public function sellerClose(Request $request, string $code): AuctionResource
+    {
+        return $this->closeAuction($request, $code, true);
+    }
+
+    private function closeAuction(Request $request, string $code, bool $sellerInitiated): AuctionResource
+    {
         // Older clients may omit the reason; the API records an explicit
         // compatibility reason while current operator UIs require one.
-        $data = $request->validate(['reason' => ['sometimes', 'string', 'max:500']]);
+        $data = $request->validate(['reason' => [$sellerInitiated ? 'required' : 'sometimes', 'string', 'max:500']]);
         $data['reason'] = trim($data['reason'] ?? 'ADMIN_CLOSE');
-        $auction = \DB::transaction(function () use ($code, $data) {
+        abort_if($data['reason'] === '', 422, 'A closing reason is required.');
+        $auction = \DB::transaction(function () use ($request, $code, $data, $sellerInitiated) {
             $auction = Auction::where('code', $code)->lockForUpdate()->firstOrFail();
+            if ($sellerInitiated) {
+                $user = $request->user();
+                $owner = $user && $user->status === 'active' && $user->tokenCan('public:web')
+                    && $user->hasRole('seller') && ((int) $auction->submitted_by === (int) $user->id
+                    || ($user->organization_id !== null && (int) $auction->organization_id === (int) $user->organization_id));
+                abort_unless($owner, 403, 'Only the auction seller can close this auction.');
+            }
 
             abort_unless(in_array($auction->status, ['live', 'extended', 'paused'], true),
                 422, 'Only a live auction can be closed.');
 
-            return app(\App\Services\AuctionClosureService::class)->close($auction, $data['reason'], 'ADMIN_CLOSE');
+            return app(\App\Services\AuctionClosureService::class)->close($auction, $data['reason'], $sellerInitiated ? 'SELLER_CLOSE' : 'ADMIN_CLOSE');
         });
 
         AuditLogger::write('AUCTION_CLOSED', 'auction', (string) $auction->id, [

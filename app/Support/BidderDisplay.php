@@ -23,6 +23,11 @@ final class BidderDisplay
             return ['is_mine' => true, 'bidder_display_name' => null];
         }
 
+        // Privacy applies to all other buyers, including eligible participants.
+        if (! $auction || (bool) $auction->frozenConfig('bidder_privacy', data_get($auction->config_draft, 'bidder_privacy', false))) {
+            return ['is_mine' => false, 'bidder_display_name' => null];
+        }
+
         $key = 'bidder_name_access_'.$bid->auction_id;
         $allowed = $request->attributes->get($key);
         if ($allowed === null) {
