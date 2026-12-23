@@ -96,6 +96,10 @@ class RfqWorkflowTest extends TestCase
         $this->postJson("$url/$second/review", ['action' => 'CORRECT', 'reason' => 'Verified total', 'corrected_amount' => 100])->assertOk();
         $this->assertSame('approved', RfqSubmission::findOrFail($second)->status);
         $this->assertNotContains('RFQ_NOT_APPROVED', app(AuctionEligibilityService::class)->evaluate($auction, $vendor)['reasons']);
+        $this->assertTrue(app(AuctionEligibilityService::class)->eligible($auction, $vendor));
+        $anotherAuction = $this->auction();
+        $this->accept($anotherAuction, $buyer);
+        $this->assertContains('RFQ_NOT_APPROVED', app(AuctionEligibilityService::class)->evaluate($anotherAuction, $vendor)['reasons']);
         $this->postJson("$url/$second/review", ['action' => 'REJECT', 'reason' => 'Repeat'])->assertStatus(422);
         $this->postJson("/api/v1/auctions/{$auction->code}/rfq/benchmark/finalize")->assertOk();
         $this->postJson("/api/v1/auctions/{$auction->code}/rfq/benchmark/finalize")->assertStatus(422);
