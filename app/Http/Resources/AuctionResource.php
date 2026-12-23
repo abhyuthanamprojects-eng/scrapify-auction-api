@@ -38,6 +38,11 @@ class AuctionResource extends JsonResource
                 ->where('user_id', $user->id)
                 ->where('terms_version_id', $this->current_terms_version_id)
                 ->exists());
+        $rfqRequired = (bool) $this->frozenConfig('rfq_required', data_get($this->config_draft, 'rfq_required', false));
+        $myRfqStatus = $user && $user->hasRole('buyer') && $vendor && $rfqRequired
+            ? \App\Models\RfqSubmission::where('auction_id', $this->id)->where('vendor_id', $vendor->id)->latest('version')->value('status')
+            : null;
+        $rfqEligible = ! $rfqRequired || $myRfqStatus === 'approved';
         $emdStatus = $vendor
             ? $this->emdTransactions()->where('vendor_id', $vendor->id)->latest('id')->value('status')
             : null;
@@ -87,6 +92,9 @@ class AuctionResource extends JsonResource
                 'continuation_slot_minutes',
                 GeneralSettings::int('continuation_slot_minutes', 2),
             ),
+            'rfq_required' => $rfqRequired,
+            'my_rfq_status' => $myRfqStatus,
+            'bidder_privacy' => (bool) $this->frozenConfig('bidder_privacy', data_get($this->config_draft, 'bidder_privacy', false)),
             'bid_extension_minutes' => $this->frozenConfig('bid_extension_minutes', data_get($this->config_draft, 'bid_extension_minutes')),
             'current_highest_inr' => $this->current_highest !== null ? (float) $this->current_highest : null,
             'bidders' => $this->bidders_count,
@@ -197,10 +205,10 @@ class AuctionResource extends JsonResource
                     && (! $this->schedule_start || now()->lt($this->schedule_start->copy()->subHours(GeneralSettings::int('auction_edit_lock_hours', 3)))),
                 'edit_lock_hours' => GeneralSettings::int('auction_edit_lock_hours', 3),
                 'can_submit' => in_array($effectiveStatus, ['draft', 'sent_back'], true),
-                'can_bid' => $participation['is_registered'] && $isLive,
-                'can_join' => $participation['is_registered'] && $isLive,
+                'can_bid' => $participation['is_registered'] && $isLive && $rfqEligible,
+                'can_join' => $participation['is_registered'] && $isLive && $rfqEligible,
                 'can_register' => (bool) $vendor && ! $participation['is_registered'] && $participation['registration_open'] && ! $isLive,
-                'blocked_reason' => ! $participation['is_registered'] ? ($participation['registration_open'] ? 'AUCTION_REGISTRATION_REQUIRED' : 'REGISTRATION_CLOSED') : null,
+                'blocked_reason' => ! $participation['is_registered'] ? ($participation['registration_open'] ? 'AUCTION_REGISTRATION_REQUIRED' : 'REGISTRATION_CLOSED') : (! $rfqEligible ? 'RFQ_NOT_APPROVED' : null),
             ],
             'created_at' => $this->created_at?->toIso8601String(),
         ];
