@@ -47,7 +47,7 @@ class EnsureKycVerified
             && $request->is('api/v1/auctions/*/submit')
             && in_array($status, ['approved', 'pending'], true)) {
             $kyb = BusinessVerification::where('user_id', $user->id)->first();
-            if ($kyb?->gstin_status === 'GSTIN_VERIFIED') {
+            if (KybAccess::gstVerified($kyb)) {
                 return $next($request);
             }
             return response()->json(['code' => 'GST_VERIFICATION_REQUIRED', 'kyb_status' => $kyb?->overall_kyb_status ?? 'NOT_STARTED', 'gstin_status' => $kyb?->gstin_status ?? 'NOT_STARTED', 'message' => 'GST verification is required before submitting an auction. Please verify your GSTIN.'], 403);
@@ -59,7 +59,7 @@ class EnsureKycVerified
                 // Allow auction submission if GST is verified (minimum requirement)
                 // Full KYB (GST + Bank) required for bidding/publishing
                 $isSubmittingAuction = $request->is('api/v1/auctions/*/submit') || $request->is('api/v1/auctions');
-                $gstVerified = $kyb && $kyb->gstin_status === 'GSTIN_VERIFIED';
+                $gstVerified = KybAccess::gstVerified($kyb);
 
                 if (! $gstVerified) {
                     return response()->json(['code' => 'GST_VERIFICATION_REQUIRED', 'kyb_status' => $kyb?->overall_kyb_status ?? 'NOT_STARTED', 'gstin_status' => $kyb?->gstin_status ?? 'NOT_STARTED', 'message' => 'GST verification is required before submitting an auction. Please verify your GSTIN.'], 403);

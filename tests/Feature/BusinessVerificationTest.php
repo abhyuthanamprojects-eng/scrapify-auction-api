@@ -111,4 +111,34 @@ class BusinessVerificationTest extends TestCase
         $response = app(\App\Http\Middleware\EnsureKycVerified::class)->handle($request, fn () => response('allowed'));
         $this->assertSame(403, $response->getStatusCode());
     }
+    public function test_admin_can_manually_approve_only_a_failed_seller_gstin_with_evidence(): void
+    {
+        Http::fake(['*authenticate' => Http::response([], 401)]);
+        $seller = $this->user('seller');
+        Sanctum::actingAs($seller);
+        $this->postJson('/api/v1/kyb/gstin/verify', ['gstin' => '29AAICP2912R1ZR'])
+            ->assertJsonPath('error.code', 'PROVIDER_AUTH_FAILED');
+        $record = BusinessVerification::where('user_id', $seller->id)->firstOrFail();
+        $url = "/api/v1/admin/kyb/{$record->id}/gstin/manual-approve";
+        $payload = ['gstin' => '29AAICP2912R1ZR', 'reason' => 'Checked official GST registration',
+            'evidence_reference' => 'GST certificate reference 123', 'review_confirmed' => true];
+        $this->postJson($url, $payload)->assertForbidden();
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'active']);
+        Sanctum::actingAs($admin);
+        $this->postJson($url, array_merge($payload, ['gstin' => '27AAICP2912R1ZR']))->assertUnprocessable();
+        $this->postJson($url, array_merge($payload, ['review_confirmed' => false]))->assertUnprocessable();
+        $this->postJson($url, $payload)->assertOk()
+            ->assertJsonPath('data.gstin_status', 'GSTIN_MANUALLY_VERIFIED')
+            ->assertJsonPath('data.gstin_provider', 'ADMIN_MANUAL')
+            ->assertJsonPath('data.overall_kyb_status', 'BANK_PENDING');
+        $this->assertDatabaseHas('audit_logs', ['action' => 'GST_MANUALLY_APPROVED', 'user_id' => $admin->id]);
+        $this->assertFalse(\App\Services\KybAccess::verified($record->fresh()));
+        $seller->vendor->update(['status' => 'pending']);
+        $request = \Illuminate\Http\Request::create('/api/v1/auctions/AUC-TEST/submit', 'POST');
+        $request->setUserResolver(fn () => $seller->fresh());
+        $response = app(\App\Http\Middleware\EnsureKycVerified::class)->handle($request, fn () => response('allowed'));
+        $this->assertSame(200, $response->getStatusCode());
+        $this->postJson($url, $payload)->assertUnprocessable();
+    }
+
 }
