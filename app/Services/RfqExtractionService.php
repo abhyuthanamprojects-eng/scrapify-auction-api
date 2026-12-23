@@ -12,7 +12,7 @@ final class RfqExtractionService
         $method = 'PDF_TEXT';
         if (trim($text) === '') {
             $method = 'OCR';
-            $text = $this->commandText(['sh', '-lc', 'command -v pdftoppm >/dev/null && command -v tesseract >/dev/null && pdftoppm -f 1 -l 3 -png '.escapeshellarg($path).' /tmp/rfq-ocr >/dev/null 2>&1 && tesseract /tmp/rfq-ocr-1.png stdout 2>/dev/null || true']);
+            $text = $this->ocrFirstPage($path);
         }
         $quantity = $this->number($text, 'QUANTITY');
         $unit = $this->money($text, 'UNIT_PRICE');
@@ -25,6 +25,22 @@ final class RfqExtractionService
         if ($total === null) $warnings[] = 'EXTRACTION_FAILED';
         if ($confidence < $threshold) $warnings[] = 'MANUAL_REVIEW_REQUIRED';
         return ['method' => $method, 'quantity' => $quantity, 'unit_amount' => $unit, 'amount' => $total, 'calculated_total' => $calculated, 'confidence' => $confidence, 'warnings' => array_values(array_unique($warnings)), 'status' => $total !== null && $confidence >= $threshold && ! in_array('VALUE_MISMATCH', $warnings, true) ? 'extracted' : 'review_required'];
+    }
+
+    private function ocrFirstPage(string $path): string
+    {
+        // Each request needs its own output file to prevent cross-document reads.
+        $prefix = tempnam(sys_get_temp_dir(), 'rfq-');
+        if ($prefix === false) return '';
+        try {
+            $this->commandText(['pdftoppm', '-f', '1', '-l', '1', '-singlefile', '-png', $path, $prefix]);
+            return is_file($prefix.'.png')
+                ? $this->commandText(['tesseract', $prefix.'.png', 'stdout'])
+                : '';
+        } finally {
+            if (is_file($prefix.'.png')) unlink($prefix.'.png');
+            if (is_file($prefix)) unlink($prefix);
+        }
     }
 
     private function commandText(array $command): string

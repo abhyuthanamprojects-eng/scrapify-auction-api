@@ -53,7 +53,8 @@ final class AuctionEligibilityService
         $version = $auction->current_terms_version_id;
         if (! $version || ! $auction->termsAcceptances()->where('user_id',$user?->id)->where('terms_version_id',$version)->exists()) $reasons[] = 'TNC_VERSION_OUTDATED';
         $config = $auction->configSnapshot?->config ?? [];
-        if (($config['rfq_required'] ?? false) && ! \App\Models\RfqSubmission::where('auction_id',$auction->id)->where('vendor_id',$vendor->id)->where('status','approved')->exists()) $reasons[] = 'RFQ_NOT_APPROVED';
+        if (($config['rfq_required'] ?? false) && \App\Models\RfqSubmission::where('auction_id', $auction->id)
+            ->where('vendor_id', $vendor->id)->latest('version')->value('status') !== 'approved') $reasons[] = 'RFQ_NOT_APPROVED';
         $emd = EmdTransaction::where('auction_id',$auction->id)->where('vendor_id',$vendor->id)->latest('id')->first();
         if (($config['emd_required'] ?? true) && ! $emd) $reasons[] = 'EMD_NOT_SUBMITTED';
         elseif (($config['emd_required'] ?? true) && $emd->status !== 'locked') $reasons[] = $emd->status === 'pending' ? 'EMD_PENDING' : 'EMD_NOT_VERIFIED';

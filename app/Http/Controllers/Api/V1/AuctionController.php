@@ -17,6 +17,7 @@ use App\Models\RfqDiscoverySubmission;
 use App\Models\WinnerConfirmation;
 use App\Services\RfqExtractionService;
 use App\Services\AuctionReadinessService;
+use App\Services\AuctionEligibilityService;
 use App\Models\Category;
 use App\Models\InterestedBidder;
 use App\Models\Lot;
@@ -977,45 +978,127 @@ class AuctionController extends Controller
         return response($content, 200, ['Content-Type' => 'text/plain', 'Content-Disposition' => 'attachment; filename="rfq-template-'.$auction->code.'.txt"']);
     }
 
+    private function rfqSummary(RfqSubmission $submission): array
+    {
+        return [
+            'id' => $submission->id,
+            'version' => $submission->version,
+            'status' => $submission->status,
+            'template_version' => $submission->template_version,
+            'quantity' => $submission->quantity,
+            'unit_amount' => $submission->unit_amount,
+            'normalized_amount' => $submission->normalized_amount,
+            'verified_rfq_value' => $submission->verified_rfq_value,
+            'confidence' => $submission->confidence,
+            'validation_warnings' => $submission->validation_warnings,
+            'review_reason' => $submission->review_reason,
+            'submitted_at' => $submission->submitted_at?->toIso8601String(),
+            'reviewed_at' => $submission->reviewed_at?->toIso8601String(),
+            'company_name' => $submission->vendor?->company_name,
+        ];
+    }
+
+    public function rfqSubmissions(Request $request, string $code): JsonResponse
+    {
+        $auction = Auction::where('code', $code)->firstOrFail();
+        $user = $request->user();
+        $staff = $user && $user->status === 'active' && $user->isAdmin() && $user->hasPermission('auctions.approve') && $user->tokenCan('admin:panel');
+        $buyer = $user && $user->status === 'active' && $user->hasRole('buyer') && $user->vendor_id && $user->tokenCan('public:web');
+        abort_unless($staff || $buyer, 403, 'RFQ access denied.');
+        $query = RfqSubmission::where('auction_id', $auction->id)->with('vendor')->latest('id');
+        if (! $staff) $query->where('vendor_id', $user->vendor_id);
+        return response()->json([
+            'data' => $query->get()->map(fn ($row) => $this->rfqSummary($row))->values(),
+            'meta' => $staff ? [
+                'benchmark_finalized' => $auction->rfq_benchmark_locked_at !== null,
+                'benchmark_strategy' => $auction->frozenConfig('rfq_benchmark_strategy', 'HIGHEST_VALID'),
+            ] : null,
+        ]);
+    }
+
+    public function downloadRfq(Request $request, string $code, int $submissionId): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        $auction = Auction::where('code', $code)->firstOrFail();
+        $submission = RfqSubmission::where('auction_id', $auction->id)->findOrFail($submissionId);
+        $user = $request->user();
+        $staff = $user && $user->status === 'active' && $user->isAdmin() && $user->hasPermission('auctions.approve') && $user->tokenCan('admin:panel');
+        $owner = $user && $user->status === 'active' && $user->hasRole('buyer')
+            && $user->vendor_id && (int) $user->vendor_id === (int) $submission->vendor_id && $user->tokenCan('public:web');
+        abort_unless($staff || $owner, 403, 'RFQ access denied.');
+        return \Illuminate\Support\Facades\Storage::download($submission->file_path, "rfq-{$code}-v{$submission->version}.pdf");
+    }
+
     public function submitRfq(Request $request, string $code): JsonResponse
     {
-        $auction = Auction::where('code', $code)->firstOrFail(); $user = $request->user(); $vendor = $user->vendor;
-        abort_unless($vendor, 403, 'A vendor profile is required.');
+        return \DB::transaction(function () use ($request, $code) {
+            $auction = Auction::where('code', $code)->lockForUpdate()->firstOrFail();
+            return $this->submitRfqLocked($request, $auction);
+        });
+    }
+
+    private function submitRfqLocked(Request $request, Auction $auction): JsonResponse
+    {
+        $code = $auction->code; $user = $request->user(); $vendor = $user->vendor;
+        abort_unless($vendor && $user->hasRole('buyer') && $vendor->canBid(), 403, 'An approved buyer profile is required.');
+        abort_unless(in_array($auction->status, ['published', 'pending_readiness'], true), 422, 'RFQ submissions are closed.');
+        abort_unless(app(AuctionEligibilityService::class)->registrationOpen($auction), 422, 'Registration has closed.');
         abort_unless((bool) $auction->frozenConfig('rfq_required', false), 422, 'RFQ is not required for this auction.');
         abort_unless($auction->current_terms_version_id && $auction->termsAcceptances()->where('user_id', $user->id)->where('terms_version_id', $auction->current_terms_version_id)->exists(), 422, 'Accept the current auction terms first.');
         if ($auction->schedule_start && now()->gte($auction->schedule_start)) abort(422, 'RFQ submission window is closed.');
         $data = $request->validate(['file' => ['required','file','mimes:pdf','max:10240'], 'template_version' => ['required','string','max:20']]);
+        $latest = RfqSubmission::where('auction_id', $auction->id)->where('vendor_id', $vendor->id)->latest('version')->first();
+        abort_if($latest && $latest->status === 'approved', 422, 'An approved RFQ cannot be replaced.');
+        abort_if($latest && in_array($latest->status, ['extracted', 'review_required', 'submitted'], true), 422, 'Your RFQ is awaiting review.');
         $file = $data['file']; $hash = hash_file('sha256', $file->getRealPath());
         abort_if(RfqSubmission::where('auction_id',$auction->id)->where('vendor_id',$vendor->id)->where('file_hash',$hash)->exists(), 422, 'This RFQ file was already submitted.');
         $version = ((int) RfqSubmission::where('auction_id',$auction->id)->where('vendor_id',$vendor->id)->max('version')) + 1;
         $path = $file->store('rfq/'.$auction->code);
         $extraction = app(RfqExtractionService::class)->extract($file->getRealPath(), (float) data_get($auction->configSnapshot?->config, 'rfq_confidence_threshold', 0.85));
         $submission = RfqSubmission::create(['auction_id'=>$auction->id,'vendor_id'=>$vendor->id,'submitted_by'=>$user->id,'version'=>$version,'template_version'=>$data['template_version'],'file_path'=>$path,'file_hash'=>$hash,'file_size'=>$file->getSize(),'status'=>$extraction['status'],'extraction_method'=>$extraction['method'],'extracted_amount'=>$extraction['amount'],'normalized_amount'=>$extraction['amount'],'quantity'=>$extraction['quantity'],'unit_amount'=>$extraction['unit_amount'],'calculated_total'=>$extraction['calculated_total'],'confidence'=>$extraction['confidence'],'validation_warnings'=>$extraction['warnings'],'extraction_data'=>$extraction,'submitted_at'=>now()]);
-        return response()->json(['success'=>true,'data'=>$submission],201);
+        return response()->json(['success' => true, 'data' => $this->rfqSummary($submission->load('vendor'))], 201);
     }
 
     public function reviewRfq(Request $request, string $code, int $submissionId): JsonResponse
     {
-        $auction = Auction::where('code', $code)->firstOrFail();
-        $submission = RfqSubmission::where('auction_id', $auction->id)->findOrFail($submissionId);
+        return \DB::transaction(function () use ($request, $code, $submissionId) {
+            $auction = Auction::where('code', $code)->lockForUpdate()->firstOrFail();
+            $submission = RfqSubmission::where('auction_id', $auction->id)->lockForUpdate()->findOrFail($submissionId);
+            $latest = RfqSubmission::where('auction_id', $auction->id)->where('vendor_id', $submission->vendor_id)->latest('version')->first();
+            abort_unless($latest && $latest->id === $submission->id && in_array($submission->status, ['extracted', 'review_required', 'submitted'], true),
+                422, 'Only the latest pending RFQ can be reviewed.');
+            return $this->reviewRfqLocked($request, $submission);
+        });
+    }
+
+    private function reviewRfqLocked(Request $request, RfqSubmission $submission): JsonResponse
+    {
         $data = $request->validate(['action' => ['required','in:APPROVE,REJECT,CORRECT,RESUBMISSION_REQUIRED'], 'corrected_amount' => ['required_if:action,CORRECT','numeric','min:0'], 'reason' => ['required_if:action,REJECT,CORRECT,RESUBMISSION_REQUIRED','string','max:2000']]);
+        abort_if($data['action'] === 'APPROVE' && $submission->normalized_amount === null, 422, 'Enter a corrected amount before approval.');
         $submission->update(['status' => match ($data['action']) { 'APPROVE','CORRECT' => 'approved', 'REJECT' => 'rejected', default => 'resubmission_required' }, 'normalized_amount' => $data['corrected_amount'] ?? $submission->normalized_amount, 'verified_rfq_value' => in_array($data['action'], ['APPROVE','CORRECT'], true) ? ($data['corrected_amount'] ?? $submission->normalized_amount) : null, 'review_reason' => $data['reason'] ?? null, 'reviewed_by' => $request->user()->id, 'reviewed_at' => now()]);
-        return response()->json(['success'=>true,'data'=>$submission->fresh()]);
+        AuditLogger::write('RFQ_REVIEWED', 'rfq_submission', (string) $submission->id, ['action' => $data['action'], 'reason' => $data['reason'] ?? null], $request->user());
+        return response()->json(['success' => true, 'data' => $this->rfqSummary($submission->fresh('vendor'))]);
     }
 
     public function finalizeRfqBenchmark(Request $request, string $code): JsonResponse
     {
-        $auction = Auction::where('code', $code)->with('configSnapshot')->firstOrFail();
-        abort_if($auction->rfq_benchmark_locked_at, 422, 'RFQ benchmark is already frozen.');
-        $values = RfqSubmission::where('auction_id', $auction->id)->where('status', 'approved')->whereNotNull('verified_rfq_value')->pluck('verified_rfq_value')->map(fn ($v) => (float) $v)->values();
-        abort_if($values->isEmpty(), 422, 'At least one approved RFQ is required.');
-        $strategy = $auction->frozenConfig('rfq_benchmark_strategy', 'HIGHEST_VALID');
-        $value = match ($strategy) {
-            'LOWEST_VALID' => $values->min(), 'AVERAGE' => $values->avg(), 'MEDIAN' => $values->sort()->values()->get(intdiv($values->count() - 1, 2)), default => $values->max(),
-        };
-        if ($strategy === 'ADMIN_APPROVED') $value = $request->validate(['value' => ['required','numeric','min:0']])['value'];
-        $auction->update(['final_rfq_value' => $value, 'rfq_benchmark_source' => $strategy, 'rfq_benchmark_locked_at' => now()]);
-        return response()->json(['success'=>true,'data'=>$auction->fresh()]);
+        return \DB::transaction(function () use ($request, $code) {
+            $auction = Auction::where('code', $code)->lockForUpdate()->firstOrFail();
+            abort_unless($auction->frozenConfig('rfq_required', false), 422, 'RFQ is not required.');
+            abort_if($auction->rfq_benchmark_locked_at, 422, 'RFQ benchmark is already frozen.');
+            $values = RfqSubmission::where('auction_id', $auction->id)->where('status', 'approved')
+                ->whereNotNull('verified_rfq_value')->pluck('verified_rfq_value')->map(fn ($v) => (float) $v)->values();
+            abort_if($values->isEmpty(), 422, 'At least one approved RFQ is required.');
+            $strategy = $auction->frozenConfig('rfq_benchmark_strategy', 'HIGHEST_VALID');
+            $value = match ($strategy) {
+                'LOWEST_VALID' => $values->min(), 'AVERAGE' => $values->avg(),
+                'MEDIAN' => $values->sort()->values()->get(intdiv($values->count() - 1, 2)),
+                default => $values->max(),
+            };
+            if ($strategy === 'ADMIN_APPROVED') $value = $request->validate(['value' => ['required','numeric','min:0']])['value'];
+            $auction->update(['final_rfq_value' => $value, 'rfq_benchmark_source' => $strategy, 'rfq_benchmark_locked_at' => now()]);
+            AuditLogger::write('RFQ_BENCHMARK_FINALIZED', 'auction', (string) $auction->id, ['strategy' => $strategy], $request->user());
+            return response()->json(['success' => true, 'data' => new AuctionResource($auction->fresh())]);
+        });
     }
 
     public function createDiscoveryRound(Request $request, string $code): JsonResponse
