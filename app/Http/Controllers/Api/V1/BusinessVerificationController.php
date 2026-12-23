@@ -125,6 +125,26 @@ class BusinessVerificationController extends Controller
         return response()->json(['success' => true, 'data' => $this->adminData($verification) + ['history' => $verification->providerRequests->makeHidden(['normalized_response'])]]);
     }
 
+    public function adminVerifyGstin(Request $request, int $id, BusinessVerificationService $service): JsonResponse
+    {
+        $data = $request->validate([
+            'gstin' => ['required', 'string', 'size:15'],
+            'reason' => ['required', 'string', 'min:8', 'max:2000'],
+        ]);
+        $verification = BusinessVerification::with(['user', 'vendor'])->findOrFail($id);
+        abort_unless($verification->user && $verification->user->role === 'seller', 422, 'Select a seller verification record.');
+        $gstin = strtoupper(trim($data['gstin']));
+        abort_if($verification->gstin && strtoupper($verification->gstin) !== $gstin, 422, 'GSTIN differs from the seller record. Have the seller correct their details first.');
+
+        \App\Services\AuditLogger::writeFor($request->user(), 'ADMIN_GST_VERIFICATION_REQUESTED', 'business_verification', (string) $id, ['reason' => $data['reason']]);
+        try {
+            $result = $service->verifyGstin($verification->user, $gstin, $verification->vendor?->company_name);
+            return response()->json(['success' => true, 'data' => $service->present($result)]);
+        } catch (VerificationProviderException $exception) {
+            return $this->providerError($request, $exception);
+        }
+    }
+
     public function approve(Request $request, int $id, BusinessVerificationService $service): JsonResponse
     {
         $data = $request->validate(['reason' => ['required', 'string', 'min:8', 'max:2000'], 'staging_manual' => ['sometimes', 'boolean']]);
