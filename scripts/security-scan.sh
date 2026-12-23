@@ -2,6 +2,7 @@
 set -euo pipefail
 
 patterns=(
+  "eth_getTransactionByHash|api[.]ethplorer[.]io|ethereum[.]publicnode[.]com"
   "global\\[[[:space:]]*['\"]!['\"]\\]"
   "_0x[0-9a-fA-F]{4,}"
   "while[[:space:]]*\\([[:space:]]*!*!+[[:space:]]*\\[\\]"
