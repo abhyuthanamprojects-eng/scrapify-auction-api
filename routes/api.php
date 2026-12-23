@@ -139,6 +139,7 @@ Route::prefix('v1')->group(function () {
         Route::post('identity/digilocker/retry', [IdentityVerificationController::class, 'retry']);
         Route::get('admin/kyb', [BusinessVerificationController::class, 'adminIndex'])->middleware(['token.context:admin', 'permission:kyb.view']);
         Route::get('admin/kyb/{id}', [BusinessVerificationController::class, 'adminShow'])->middleware(['token.context:admin', 'permission:kyb.view']);
+        Route::post('admin/kyb/{id}/gstin/verify', [BusinessVerificationController::class, 'adminVerifyGstin'])->middleware(['token.context:admin', 'permission:kyb.approve']);
         Route::post('admin/kyb/{id}/approve', [BusinessVerificationController::class, 'approve'])->middleware(['token.context:admin', 'permission:kyb.approve']);
         Route::post('admin/kyb/{id}/reject', [BusinessVerificationController::class, 'reject'])->middleware(['token.context:admin', 'permission:kyb.reject']);
         Route::post('admin/kyb/{id}/request-reverification', [BusinessVerificationController::class, 'requestReverification'])->middleware(['token.context:admin', 'permission:kyb.review']);
