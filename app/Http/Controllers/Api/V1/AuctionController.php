@@ -606,6 +606,7 @@ class AuctionController extends Controller
             abort_unless((bool) data_get($auction->config_draft, 'bidder_privacy', false) === (bool) $data['bidder_privacy'],
                 422, 'Bidder privacy is final after submission.');
         }
+        $data['rfq_required'] = true;
         $auction->update(['config_draft' => array_merge($auction->config_draft ?? [], $data)]);
         return new AuctionResource($auction->fresh());
     }
@@ -647,6 +648,8 @@ class AuctionController extends Controller
             'winner_default_policy' => \App\Services\GeneralSettings::string('winner_default_policy', 'NO_FORFEITURE'),
             'fallback_exhaustion_policy' => \App\Services\GeneralSettings::string('fallback_exhaustion_policy', 'ADMIN_MANUAL_DECISION'),
         ], $auction->config_draft ?? []);
+        // Every newly published auction requires a separately approved buyer RFQ.
+        $config['rfq_required'] = true;
         $snapshot = AuctionConfigSnapshot::create([
             'auction_id' => $auction->id,
             'version' => ((int) $auction->configSnapshots()->max('version')) + 1,
@@ -1151,6 +1154,9 @@ class AuctionController extends Controller
         $own = $userVendorId ? (clone $rankingQuery)->where('vendor_id', $userVendorId)->first() : null;
         $current = $auction->current_highest !== null ? (float) $auction->current_highest : null;
 
+        $canParticipate = $user && $user->hasRole('buyer') && $user->vendor
+            && app(AuctionEligibilityService::class)->isParticipant($auction, $user->vendor)
+            && app(AuctionEligibilityService::class)->eligible($auction, $user->vendor);
         $payload = [
             'auction_id' => $auction->id,
             'code' => $auction->code,
@@ -1164,8 +1170,8 @@ class AuctionController extends Controller
             'paused_at' => $auction->paused_at?->toIso8601String(),
             'resume_at' => $auction->resume_at?->toIso8601String(),
             'participation' => app(\App\Services\AuctionEligibilityService::class)->participationState($auction, $user?->vendor),
-            'can_join' => (bool) $user?->vendor && app(\App\Services\AuctionEligibilityService::class)->isParticipant($auction, $user->vendor) && in_array($auction->status, ['live', 'extended', 'paused'], true),
-            'can_bid' => (bool) $user?->vendor && app(\App\Services\AuctionEligibilityService::class)->isParticipant($auction, $user->vendor) && $auction->status === 'live',
+            'can_join' => $canParticipate && in_array($auction->status, ['live', 'extended', 'paused'], true),
+            'can_bid' => $canParticipate && $auction->status === 'live',
             'direction' => $auction->direction,
             'starting_price_inr' => $auction->starting_price !== null ? (float) $auction->starting_price : null,
             'current_highest_inr' => $current,

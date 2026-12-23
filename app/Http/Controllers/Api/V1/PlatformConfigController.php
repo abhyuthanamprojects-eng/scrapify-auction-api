@@ -42,7 +42,7 @@ class PlatformConfigController extends Controller
             'continuation_slot_minutes' => GeneralSettings::int('continuation_slot_minutes', 2),
             'bid_cutoff_ms' => GeneralSettings::int('bid_cutoff_ms', 500),
             'maximum_auction_duration_minutes' => GeneralSettings::int('maximum_auction_duration_minutes', 120),
-            'rfq_required' => GeneralSettings::int('rfq_required', 0) === 1,
+            'rfq_required' => true,
             'rfq_mode' => GeneralSettings::string('rfq_mode', 'DOCUMENT'),
             'rfq_benchmark_strategy' => GeneralSettings::string('rfq_benchmark_strategy', 'HIGHEST_VALID'),
             'emd_required' => GeneralSettings::int('emd_required', 1) === 1,
@@ -149,6 +149,7 @@ class PlatformConfigController extends Controller
             'app_tagline' => ['sometimes', 'nullable', 'string', 'max:200'],
             'app_description' => ['sometimes', 'nullable', 'string', 'max:500'],
         ]);
+        if (array_key_exists('rfq_required', $data)) $data['rfq_required'] = true;
         foreach ($data as $key => $value) {
             GeneralSetting::updateOrCreate(['key' => $key], ['value' => (string) ($value ?? '')]);
         }

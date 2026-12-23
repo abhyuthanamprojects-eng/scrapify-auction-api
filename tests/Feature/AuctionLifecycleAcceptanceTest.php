@@ -27,6 +27,15 @@ class AuctionLifecycleAcceptanceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        \Illuminate\Support\Facades\Storage::fake(config('filesystems.default'));
+        $this->app->instance(\App\Services\RfqExtractionService::class, new class {
+            public function extract(string $path, float $threshold = 0.85): array
+            {
+                return ['status' => 'review_required', 'method' => 'QA', 'amount' => 100,
+                    'quantity' => 1, 'unit_amount' => 100, 'calculated_total' => 100,
+                    'confidence' => 1.0, 'warnings' => []];
+            }
+        });
         $this->category = Category::create(['name' => 'QA metals', 'slug' => 'qa-metals', 'is_active' => true]);
         \App\Models\AuctionTemplate::create(['code' => 'TPL-QA-LIFECYCLE', 'template_code' => 'QA_LIFECYCLE',
             'name' => 'QA lifecycle material list', 'category_id' => $this->category->id, 'direction' => 'forward',
@@ -47,6 +56,39 @@ class AuctionLifecycleAcceptanceTest extends TestCase
             'role_type' => $role, 'gstin_status' => 'GSTIN_VERIFIED',
             'bank_verification_status' => 'BANK_VERIFIED', 'overall_kyb_status' => 'VERIFIED']);
         return $user->fresh();
+    }
+
+    private function approveBuyerRfq(string $baseUrl, User $buyer): void
+    {
+        Sanctum::actingAs($buyer);
+        $file = \Illuminate\Http\UploadedFile::fake()->createWithContent(
+            'QA-RFQ.pdf', "%PDF-1.4\nQA ".$buyer->id."\n%%EOF"
+        );
+        $id = $this->postJson("{$baseUrl}/rfq-submissions", [
+            'file' => $file, 'template_version' => '1',
+        ])->assertCreated()->json('data.id');
+        Sanctum::actingAs($this->operator);
+        $this->postJson("{$baseUrl}/rfq-submissions/{$id}/review", ['action' => 'APPROVE'])->assertOk();
+    }
+
+    public function test_newly_published_auction_requires_rfq_even_if_client_disables_it(): void
+    {
+        Sanctum::actingAs($this->seller);
+        $created = $this->postJson('/api/v1/auctions', [
+            'title' => 'QA mandatory RFQ', 'direction' => 'forward', 'category_id' => $this->category->id,
+            'starting_price' => 100, 'reserve_na' => true, 'bid_increment' => 5, 'emd_amount' => 0,
+            'status' => 'draft', 'schedule_start' => now()->addMinutes(5)->toIso8601String(),
+            'schedule_end' => now()->addMinutes(30)->toIso8601String(),
+        ])->assertCreated();
+        $code = $created->json('data.code');
+        $auction = Auction::where('code', $code)->firstOrFail();
+        $this->prepareAuctionForApproval($auction, $this->operator);
+        $this->postJson("/api/v1/auctions/{$code}/submit")->assertOk();
+        Sanctum::actingAs($this->operator);
+        $this->patchJson("/api/v1/auctions/{$code}/configuration", ['rfq_required' => false])->assertOk();
+        $this->postJson("/api/v1/auctions/{$code}/approve", ['documents_verified' => true])->assertOk();
+        $this->postJson("/api/v1/auctions/{$code}/publish")->assertOk()->assertJsonPath('data.rfq_required', true);
+        $this->assertTrue((bool) $auction->fresh()->frozenConfig('rfq_required'));
     }
 
     public function test_private_auction_channel_requires_authorized_participation(): void
@@ -77,6 +119,9 @@ class AuctionLifecycleAcceptanceTest extends TestCase
         Sanctum::actingAs($this->buyers[0]);
         $this->postJson('/api/v1/broadcasting/auth', $auth)->assertForbidden();
         $this->postJson("/api/v1/auctions/{$code}/terms/accept")->assertOk();
+        $this->postJson('/api/v1/broadcasting/auth', $auth)->assertForbidden();
+        $this->approveBuyerRfq("/api/v1/auctions/{$code}", $this->buyers[0]);
+        Sanctum::actingAs($this->buyers[0]);
         $this->postJson('/api/v1/broadcasting/auth', $auth)->assertOk()->assertJsonStructure(['auth']);
         Sanctum::actingAs($this->buyers[1]);
         $this->postJson('/api/v1/broadcasting/auth', $auth)->assertForbidden();
@@ -118,8 +163,10 @@ class AuctionLifecycleAcceptanceTest extends TestCase
                 Sanctum::actingAs($buyer);
                 $this->postJson("{$baseUrl}/terms/accept")->assertOk();
                 $this->postJson("{$baseUrl}/bids", ['amount' => 100])->assertStatus(422);
+                $this->approveBuyerRfq($baseUrl, $buyer);
             }
             Sanctum::actingAs($this->operator);
+            $this->postJson("{$baseUrl}/rfq/benchmark/finalize")->assertOk();
             $this->postJson("{$baseUrl}/go-live")->assertStatus(422);
             $this->assertSame(0, Artisan::call('auctions:reconcile-schedules'));
             $this->assertNotSame('live', $auction->fresh()->status);
