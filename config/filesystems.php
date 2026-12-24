@@ -47,6 +47,15 @@ return [
             'report' => false,
         ],
 
+        // KYC and registration payment evidence must never be served by /storage.
+        'vendor_private' => [
+            'driver' => 'local',
+            'root' => storage_path('app/vendor-private'),
+            'visibility' => 'private',
+            'serve' => false,
+            'throw' => true,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),

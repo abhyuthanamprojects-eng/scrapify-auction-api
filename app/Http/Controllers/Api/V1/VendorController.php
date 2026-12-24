@@ -16,6 +16,7 @@ use App\Rules\IndianMobileNumber;
 use App\Rules\IndianPincode;
 use App\Rules\PanNumber;
 use App\Services\AuditLogger;
+use App\Services\VendorPrivateFiles;
 use App\Services\Verification\BankVerificationService;
 use App\Services\Verification\GSTVerificationService;
 use App\Services\Verification\KycStatusService;
@@ -540,7 +541,7 @@ class VendorController extends Controller
 
         $vendor = Vendor::where('code', $code)->firstOrFail();
         $this->authorizeVendorAccess($request, $vendor);
-        $path = $request->file('file')->store('kyc', 'public');
+        $path = $request->file('file')->store('kyc', VendorPrivateFiles::DISK);
         $originalName = $request->file('file')->getClientOriginalName();
         $kind = $data['kind'];
         $docKey = strtolower($data['doc_key']);
@@ -613,7 +614,7 @@ class VendorController extends Controller
             'kind' => $doc->kind,
             'name' => $doc->name ?? $doc->kind,
             'file_name' => $doc->file_name,
-            'available' => $doc->file_path ? Storage::disk('public')->exists($doc->file_path) : false,
+            'available' => VendorPrivateFiles::exists($doc->file_path),
             'size_kb' => $doc->size_kb,
             'status' => $doc->status,
             'reason' => $doc->reason,
@@ -632,16 +633,17 @@ class VendorController extends Controller
 
         $doc = $vendor->documents()->findOrFail($documentId);
 
-        if (!$doc->file_path || !Storage::disk('public')->exists($doc->file_path)) {
+        if (!VendorPrivateFiles::exists($doc->file_path)) {
             return response()->json(['message' => 'Document file not found on server.'], 404);
         }
 
         $inline = $request->boolean('inline');
 
-        return Storage::disk('public')->response(
+        return VendorPrivateFiles::diskFor($doc->file_path)->response(
             $doc->file_path,
             $doc->file_name,
-            ['Content-Disposition' => ($inline ? 'inline' : 'attachment').'; filename="'.addslashes($doc->file_name).'"'],
+            ['Cache-Control' => 'private, no-store'],
+            $inline ? 'inline' : 'attachment',
         );
     }
 
@@ -742,7 +744,7 @@ class VendorController extends Controller
         abort_if($vendor->registration_payment_status === 'success', 422, 'Registration payment is already confirmed.');
 
         $pricing = app(RegistrationPricingService::class)->quoteForVendor($vendor, $data['promo_code'] ?? null);
-        $path = $request->file('proof')->store("registration-payments/{$vendor->code}", 'public');
+        $path = $request->file('proof')->store("registration-payments/{$vendor->code}", VendorPrivateFiles::DISK);
         $originalName = $request->file('proof')->getClientOriginalName();
 
         $payment = DB::transaction(function () use ($vendor, $data, $pricing, $path, $originalName) {
@@ -802,11 +804,11 @@ class VendorController extends Controller
     {
         $vendor = Vendor::where('code', $code)->firstOrFail();
         $path = $vendor->registration_payment_proof_path;
-        if (! $path || ! Storage::disk('public')->exists($path)) {
+        if (! VendorPrivateFiles::exists($path)) {
             return response()->json(['message' => 'Payment proof not found.'], 404);
         }
 
-        return Storage::disk('public')->response($path, basename($path), ['Content-Disposition' => 'inline']);
+        return VendorPrivateFiles::diskFor($path)->response($path, basename($path), ['Cache-Control' => 'private, no-store'], 'inline');
     }
 
     public function verifyRegistrationPayment(Request $request, string $code): JsonResponse

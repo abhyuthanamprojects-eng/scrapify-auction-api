@@ -222,7 +222,7 @@ class AdminUserController extends Controller
             if ($user->vendor) {
                 foreach ($user->vendor->documents as $document) {
                     if ($document->file_path) {
-                        Storage::disk('public')->delete($document->file_path);
+                        \App\Services\VendorPrivateFiles::delete($document->file_path);
                     }
                 }
                 $user->vendor->delete();

@@ -107,6 +107,10 @@ class KycCrossPlatformLifecycleTest extends TestCase
             'file' => $file,
         ]);
         $docRes->assertStatus(201);
+        $path = $docRes->json('document.file_path');
+        $this->assertNotEmpty($path);
+        Storage::disk('vendor_private')->assertExists($path);
+        Storage::disk('public')->assertMissing($path);
         $this->assertEquals('processed', $docRes->json('ocr.status'));
 
         // 5. Submit KYC for Verification

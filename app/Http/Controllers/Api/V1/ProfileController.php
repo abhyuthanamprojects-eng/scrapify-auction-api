@@ -154,7 +154,7 @@ class ProfileController extends Controller
             if ($user->vendor) {
                 foreach ($user->vendor->documents as $doc) {
                     if ($doc->file_path) {
-                        Storage::disk('public')->delete($doc->file_path);
+                        \App\Services\VendorPrivateFiles::delete($doc->file_path);
                     }
                 }
                 $user->vendor->delete();

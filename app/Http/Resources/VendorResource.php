@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Services\VendorPrivateFiles;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -119,7 +120,7 @@ class VendorResource extends JsonResource
                 'kind' => $d->kind,
                 'name' => $d->name ?? $d->kind,
                 'file_name' => $d->file_name,
-                'available' => $d->file_path ? \Illuminate\Support\Facades\Storage::disk('public')->exists($d->file_path) : false,
+                'available' => VendorPrivateFiles::exists($d->file_path),
                 'size_kb' => $d->size_kb,
                 'required' => $d->required,
                 'status' => $d->status,

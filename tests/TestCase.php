@@ -12,6 +12,12 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 
 abstract class TestCase extends BaseTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        \Illuminate\Support\Facades\Storage::fake('vendor_private');
+    }
+
     protected function markRegistrationIdentityVerified(string $email, string $phone): void
     {
         $digits = preg_replace('/\D+/', '', $phone) ?? '';
