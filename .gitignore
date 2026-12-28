@@ -51,14 +51,14 @@ docker-compose.override.yml
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-branch_structure.json
 .tinker-pw.php
 playwright-report/
 test-results/
-config.bat
 .vscode/tasks.json
 init
 init.js
 api.js
 /temp_*_push.bat
 public/fonts/fa-solid-*.ttf
+.env
+.env.local
