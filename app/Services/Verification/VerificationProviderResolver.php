@@ -27,7 +27,11 @@ final class VerificationProviderResolver
             default => 'kyc_verification_provider',
         };
 
-        $default = $type === 'GSTIN' && filled(config('services.gstinapi.key'))
+        if ($type === 'GSTIN' && filled(GeneralSettings::secret('gstinapi_key'))) {
+            return self::GSTINAPI;
+        }
+
+        $default = $type === 'GSTIN' && app(GstinApiVerificationProvider::class)->isEnabled()
             ? self::GSTINAPI
             : self::SANDBOX;
         $key = strtolower(GeneralSettings::string($setting, $default));

@@ -81,6 +81,40 @@ class VerificationProviderArchitectureTest extends TestCase
         $this->assertSame('sandbox', $resolver->providerKey('BANK'));
     }
 
+    public function test_admin_can_activate_gstinapi_without_exposing_the_saved_key(): void
+    {
+        config(['services.gstinapi.key' => null]);
+        $key = 'gak_unit_test_only';
+        $settings = '/api/v1/admin/integration-settings';
+        $resolver = app(VerificationProviderResolver::class);
+        GeneralSetting::updateOrCreate(['key' => 'gst_verification_provider'], ['value' => 'sandbox']);
+        $this->assertSame('sandbox', $resolver->providerKey('GSTIN'));
+
+        Sanctum::actingAs($this->user());
+        $this->putJson($settings, ['gstinapi_key' => $key])->assertForbidden();
+
+        Sanctum::actingAs(User::factory()->create(['role' => 'admin', 'status' => 'active']));
+        $this->putJson($settings, ['gstinapi_key' => $key])->assertOk()
+            ->assertJsonPath('gstinapi_key', '********')
+            ->assertJsonMissing([$key]);
+        $this->getJson($settings)->assertOk()->assertJsonPath('gstinapi_key', '********');
+        $stored = GeneralSetting::where('key', 'gstinapi_key')->value('value');
+        $this->assertNotSame($key, $stored);
+        $this->assertSame($key, \Illuminate\Support\Facades\Crypt::decryptString($stored));
+        $this->assertSame('gstinapi', $resolver->providerKey('GSTIN'));
+        $this->assertSame('sandbox', $resolver->providerKey('KYC'));
+
+        $gstin = '29AAICP2912R1ZR';
+        Http::preventStrayRequests();
+        Http::fake(['https://www.gstinapi.in/v1/gstin/'.$gstin => Http::response([
+            'success' => true,
+            'data' => ['gstin' => $gstin, 'status' => 'Active'],
+        ])]);
+        $this->postJson($settings.'/test-verification', ['verification_type' => 'GSTIN', 'gstin' => $gstin])
+            ->assertOk()->assertJsonPath('data.provider', 'gstinapi')->assertJsonPath('data.verified', true);
+        Http::assertSent(fn ($request) => $request->hasHeader('x-api-key', $key));
+    }
+
     public function test_gstinapi_rejects_inactive_and_sample_registrations(): void
     {
         config(['services.gstinapi.key' => 'test-only-key']);

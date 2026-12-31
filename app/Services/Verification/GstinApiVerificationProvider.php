@@ -4,6 +4,7 @@ namespace App\Services\Verification;
 
 use App\Contracts\BusinessVerificationProviderInterface;
 use App\Exceptions\VerificationProviderException;
+use App\Services\GeneralSettings;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 
@@ -21,7 +22,7 @@ final class GstinApiVerificationProvider implements BusinessVerificationProvider
 
     public function isEnabled(): bool
     {
-        return filled(config('services.gstinapi.key'));
+        return filled($this->apiKey());
     }
 
     public function isConfigured(string $verificationType): bool
@@ -42,7 +43,7 @@ final class GstinApiVerificationProvider implements BusinessVerificationProvider
 
         try {
             $response = Http::acceptJson()
-                ->withHeaders(['x-api-key' => (string) config('services.gstinapi.key')])
+                ->withHeaders(['x-api-key' => (string) $this->apiKey()])
                 ->withoutRedirecting()
                 ->connectTimeout(3)
                 ->timeout(10)
@@ -97,6 +98,11 @@ final class GstinApiVerificationProvider implements BusinessVerificationProvider
             $active ? null : 'GSTIN_INACTIVE',
             'GSTIN',
         );
+    }
+
+    private function apiKey(): ?string
+    {
+        return GeneralSettings::secret('gstinapi_key', config('services.gstinapi.key'));
     }
 
     public function verifyPan(string $pan, ?string $name = null, ?string $dateOfBirth = null): NormalizedVerificationResult
