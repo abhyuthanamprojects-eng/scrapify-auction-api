@@ -2,6 +2,10 @@
 
 return [
 
+    'gstinapi' => [
+        'key' => env('GSTINAPI_KEY'),
+    ],
+
     'msg91' => [
         'otp_test_mode' => (bool) env('OTP_TEST_MODE', false),
         'otp_test_code' => (string) env('OTP_TEST_CODE', '0000'),

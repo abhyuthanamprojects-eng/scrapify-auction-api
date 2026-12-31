@@ -7,6 +7,8 @@ use App\Models\GeneralSetting;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Models\VerificationProviderRequest;
+use App\Services\Verification\GstinApiVerificationProvider;
+use App\Services\Verification\VerificationProviderResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -49,6 +51,49 @@ class VerificationProviderArchitectureTest extends TestCase
         Http::assertSent(fn ($request) => str_contains($request->url(), '/kyc/pan/verify')
             && $request->data()['@entity'] === 'in.co.sandbox.kyc.pan_verification.request'
             && $request->data()['date_of_birth'] === '01/01/1980');
+    }
+
+    public function test_gstinapi_uses_the_existing_gst_flow_only(): void
+    {
+        config(['services.gstinapi.key' => 'test-only-key']);
+        Sanctum::actingAs($this->user());
+        $url = 'https://www.gstinapi.in/v1/gstin/29AAICP2912R1ZR';
+        Http::preventStrayRequests();
+        Http::fake([$url => Http::response([
+            'success' => true,
+            'data' => [
+                'gstin' => '29AAICP2912R1ZR',
+                'legal_name' => 'Acme Technologies Private Limited',
+                'status' => 'Active',
+                'address' => 'Test address',
+            ],
+        ])]);
+
+        $this->postJson('/api/v1/kyb/gstin/verify', ['gstin' => '29AAICP2912R1ZR'])->assertOk()
+            ->assertJsonPath('data.gstin_status', 'GSTIN_VERIFIED')
+            ->assertJsonPath('data.gstin_provider', 'GSTINAPI')
+            ->assertJsonPath('data.gst_registered_address.address', 'Test address');
+        Http::assertSent(fn ($request) => $request->method() === 'GET'
+            && $request->url() === $url && $request->hasHeader('x-api-key', 'test-only-key'));
+
+        $resolver = app(VerificationProviderResolver::class);
+        $this->assertSame('sandbox', $resolver->providerKey('PAN'));
+        $this->assertSame('sandbox', $resolver->providerKey('BANK'));
+    }
+
+    public function test_gstinapi_rejects_inactive_and_sample_registrations(): void
+    {
+        config(['services.gstinapi.key' => 'test-only-key']);
+        $provider = app(GstinApiVerificationProvider::class);
+        Http::preventStrayRequests();
+        Http::fake(['https://www.gstinapi.in/v1/gstin/29AAICP2912R1ZR' => Http::response([
+            'success' => true,
+            'data' => ['gstin' => '29AAICP2912R1ZR', 'status' => 'Cancelled'],
+        ])]);
+
+        $this->assertSame('GSTIN_INACTIVE', $provider->verifyGstin('29AAICP2912R1ZR')->errorCode);
+        $this->assertSame('GSTIN_INVALID', $provider->verifyGstin('00AAAAA0000A1ZT')->errorCode);
+        Http::assertSentCount(1);
     }
 
     public function test_provider_failure_returns_error_without_fallback(): void

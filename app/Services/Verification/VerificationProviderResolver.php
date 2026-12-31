@@ -10,9 +10,12 @@ final class VerificationProviderResolver
 {
     public const SANDBOX = 'sandbox';
 
+    public const GSTINAPI = 'gstinapi';
+
     /** @var array<string, class-string<BusinessVerificationProviderInterface>> */
     private const PROVIDERS = [
         self::SANDBOX => SandboxVerificationProvider::class,
+        self::GSTINAPI => GstinApiVerificationProvider::class,
     ];
 
     public function providerKey(string $verificationType): string
@@ -24,8 +27,11 @@ final class VerificationProviderResolver
             default => 'kyc_verification_provider',
         };
 
-        $key = strtolower(GeneralSettings::string($setting, self::SANDBOX));
-        if (! array_key_exists($key, self::PROVIDERS)) {
+        $default = $type === 'GSTIN' && filled(config('services.gstinapi.key'))
+            ? self::GSTINAPI
+            : self::SANDBOX;
+        $key = strtolower(GeneralSettings::string($setting, $default));
+        if (! isset($this->providersFor($type)[$key])) {
             throw new VerificationProviderException('PROVIDER_INVALID', 'The selected verification provider is invalid.', 422);
         }
 
@@ -35,12 +41,14 @@ final class VerificationProviderResolver
     public function for(string $verificationType): BusinessVerificationProviderInterface
     {
         $key = $this->providerKey($verificationType);
+
         return app(self::PROVIDERS[$key]);
     }
 
     public function configured(string $verificationType): bool
     {
         $provider = $this->for($verificationType);
+
         return $provider->isEnabled() && $provider->isConfigured($verificationType);
     }
 
@@ -82,11 +90,18 @@ final class VerificationProviderResolver
         };
     }
 
+    private function providersFor(string $verificationType): array
+    {
+        return $verificationType === 'GSTIN'
+            ? self::PROVIDERS
+            : [self::SANDBOX => self::PROVIDERS[self::SANDBOX]];
+    }
+
     /** @return array<string, array<string, mixed>> */
     private function providerStatuses(string $verificationType): array
     {
         $statuses = [];
-        foreach (self::PROVIDERS as $key => $class) {
+        foreach ($this->providersFor($verificationType) as $key => $class) {
             $provider = app($class);
             $enabled = $provider->isEnabled();
             $configured = $enabled && $provider->isConfigured($verificationType);
